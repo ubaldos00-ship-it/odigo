@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치
 
-GitHub Actions(매주)와 PC에서 똑같이 쓰는 스크립트.
+GitHub Actions(6개월마다: 1월 1일·7월 1일)와 PC에서 똑같이 쓰는 스크립트.
   키:  환경변수 DATAGOKR_KEY (GitHub Secrets)  →  없으면 ../키보관/datagokr_key.txt
   결과: <odigo 폴더>/data/parking/  (0.5° 격자,  meta.json)
         <odigo 폴더>/data/cctv/     (0.05° 격자, meta.json)
@@ -17,6 +17,7 @@ import math
 import os
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
@@ -38,7 +39,9 @@ def load_key():
     return key if '%' in key else urllib.parse.quote(key, safe='')
 
 
-def get_json(url, tries=5):
+def get_json(url, tries=8):
+    # 2026-12 수정: 공공데이터포털이 잠깐씩 HTTP 504(게이트웨이 시간 초과)를 내면 몇 분 지속됨 → 기다리는 시간을 늘림
+    # 대기 5·10·20·40·60·60·60초 (최대 약 4분 + 요청 시간)
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
@@ -50,7 +53,8 @@ def get_json(url, tries=5):
             err = 'HTTP %d' % e.code
         except Exception as e:
             err = type(e).__name__
-        time.sleep(2 + i * 4)
+        if i < tries - 1:
+            time.sleep(min(60, 5 * 2 ** i))
     raise RuntimeError('요청 실패(%s): %s' % (err, url.split('serviceKey=')[0]))
 
 
@@ -309,7 +313,14 @@ def main():
     if a.only in (None, 'parking'):
         build_parking(key, a.odigo_dir)
     if a.only in (None, 'cctv'):
-        build_cctv(key, a.odigo_dir, a.cache)
+        try:
+            build_cctv(key, a.odigo_dir, a.cache)
+        except (RuntimeError, OSError, SystemExit) as e:   # SystemExit = 행 수 불일치·한도 초과 등 안전장치
+            # 2026-12 수정: CCTV 서버 오류(HTTP 504 등)로 실패해도 주차장 자료는 저장되게 함.
+            # CCTV 파일은 마지막에 한 번에 쓰므로, 여기까지 오면 기존 data/cctv 는 그대로 남음.
+            print('::warning::CCTV 갱신 실패 — 기존 CCTV 자료를 그대로 둡니다: %s' % (e.code if isinstance(e, SystemExit) else e), flush=True)
+            if a.only == 'cctv':
+                sys.exit(1)
 
 
 if __name__ == '__main__':
