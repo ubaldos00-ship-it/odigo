@@ -1,13 +1,16 @@
 # 어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치
-# 매주 월요일 03:00 (한국시간)에 GitHub이 직접 공공데이터 API를 받아 data/ 를 새로 만들고 저장합니다.
+# 6개월에 한 번 (1월 1일·7월 1일 03:00 한국시간) GitHub이 직접 공공데이터 API를 받아 data/ 를 새로 만들고 저장합니다.
 # 저장소: ubaldos00-ship-it/odigo (사이트 https://ubaldos00-ship-it.github.io/odigo)
 # 인증키: 저장소 Settings → Secrets and variables → Actions → DATAGOKR_KEY
 # 수동 실행: Actions 탭 → 「어디고 공공데이터 자동 갱신」 → Run workflow
+# 2026-12 수정: 주차장과 CCTV를 따로 받고 따로 저장합니다.
+#   CCTV 서버가 HTTP 504 등으로 실패해도 주차장은 저장되고, CCTV는 지난 자료를 그대로 둡니다.
 name: 어디고 공공데이터 자동 갱신
 
 on:
   schedule:
-    - cron: '0 18 * * 0'   # UTC 일요일 18:00 = 한국 월요일 03:00
+    - cron: '0 18 31 12 *'   # UTC 12월 31일 18:00 = 한국 1월 1일 03:00
+    - cron: '0 18 30 6 *'    # UTC 6월 30일 18:00 = 한국 7월 1일 03:00  (2026-12 변경: 매주 → 6개월마다)
   workflow_dispatch:
 
 permissions:
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 300   # CCTV 약 4,000번 요청 + 서버 오류 때 기다리는 시간
     steps:
       - uses: actions/checkout@v4
 
@@ -28,19 +31,39 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: 공공데이터 받기 (주차장 · CCTV)
-        env:
-          DATAGOKR_KEY: ${{ secrets.DATAGOKR_KEY }}
-        run: python github/scripts/odigo_data.py .
-
-      - name: 바뀐 자료 저장
+      - name: git 설정
         run: |
           git config user.name "odigo-bot"
           git config user.email "odigo-bot@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then
-            echo "바뀐 자료 없음"
-          else
-            git commit -m "어디고 공공데이터 자동 갱신 $(date -u +%Y-%m-%d)"
-            git push
+
+      - name: 주차장 받기
+        env:
+          DATAGOKR_KEY: ${{ secrets.DATAGOKR_KEY }}
+        run: python -u github/scripts/odigo_data.py . --only parking
+
+      - name: 주차장 저장
+        run: |
+          git add data/parking
+          if git diff --cached --quiet; then echo "주차장 바뀐 자료 없음"; else
+            git commit -m "어디고 주차장 자동 갱신 $(date -u +%Y-%m-%d)" && git push
           fi
+
+      - name: CCTV 받기
+        id: cctv
+        continue-on-error: true   # 실패해도 작업 전체는 계속 (지난 CCTV 자료 유지)
+        timeout-minutes: 240
+        env:
+          DATAGOKR_KEY: ${{ secrets.DATAGOKR_KEY }}
+        run: python -u github/scripts/odigo_data.py . --only cctv
+
+      - name: CCTV 저장
+        if: steps.cctv.outcome == 'success'
+        run: |
+          git add data/cctv
+          if git diff --cached --quiet; then echo "CCTV 바뀐 자료 없음"; else
+            git commit -m "어디고 CCTV 자동 갱신 $(date -u +%Y-%m-%d)" && git pull --rebase && git push
+          fi
+
+      - name: CCTV 실패 알림
+        if: steps.cctv.outcome != 'success'
+        run: echo "::warning::CCTV 갱신에 실패해 지난 CCTV 자료를 그대로 둡니다. Run workflow 로 다시 실행하세요."
