@@ -177,7 +177,7 @@
         if (k >= rest.length || st.start !== a || st.end !== b) return;
         var m = rest[k++];
         setTimeout(function () {
-          route(a, b, m.id, true).then(function (r2) {
+          route(a, b, m.id, true, true).then(function (r2) {
             if (r2 && st.start === a && st.end === b) { st.alt[m.id] = r2; var bt = document.querySelector('.nv-mode[data-mode="' + m.id + '"] small'); if (bt) bt.textContent = fmtD(r2.distance) + ' · ' + fmtT(r2.duration); }
             next();
           });
@@ -187,7 +187,7 @@
   }
   function summaryHtml() {
     var r = st.route;
-    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && !kakaoReady() ? ' · 오늘 카카오 무료 한도 다 씀' : '')) + ')</small></div>' +
+    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small></div>' +
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
       '<label class="chk-all"><input type="checkbox" id="nvVoice"' + (st.voice ? ' checked' : '') + '> 🔊 음성 안내</label>' +
       '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·과속방지턱 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
@@ -249,7 +249,8 @@
     });
   }
   function kstDay() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
-  function kakaoReady() { return !!KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') !== kstDay(); }
+  var kakaoFailAt = 0;   /* 연결 오류가 나면 10분 동안 카카오를 다시 부르지 않음 (한도 아끼기) */
+  function kakaoReady() { return !!KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') !== kstDay() && Date.now() - kakaoFailAt > 600000; }
   /* 카카오 안내 타입 → 화살표 (문서 guide type 표) */
   function kIcon(t) {
     if (t === 100) return '🚗'; if (t === 101) return '🏁'; if (t === 1000) return '📍';
@@ -266,7 +267,7 @@
     var q = 'origin=' + encodeURIComponent(o) + '&destination=' + encodeURIComponent(b.lng.toFixed(6) + ',' + b.lat.toFixed(6)) + '&priority=' + pm[0] + (pm[1] ? '&avoid=' + pm[1] : '');
     return fetch(KAKAO_RELAY.replace(/\/$/, '') + '/directions?' + q).then(function (r) {
       if (r.status === 429) { lsSet(KAKAO_OFF_KEY, kstDay()); return null; }   /* 오늘 무료 한도 다 씀 → 오늘은 무료 경로 */
-      if (!r.ok) return null;
+      if (!r.ok) { if (r.status >= 500) kakaoFailAt = Date.now(); return null; }
       return r.json();
     }).then(function (d) {
       var rt = d && d.routes && d.routes[0];
@@ -285,10 +286,10 @@
       return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, steps: steps };
     });
   }
-  function route(a, b, mode, quiet) {
+  function route(a, b, mode, quiet, noKakao) {
     if (!a || !b) return Promise.resolve(null);
     if (!quiet) A().toast('경로를 계산하는 중…');
-    var first = kakaoReady() ? kakao(a, b, mode).catch(function () { return null; }) : Promise.resolve(null);
+    var first = !noKakao && kakaoReady() ? kakao(a, b, mode).catch(function () { kakaoFailAt = Date.now(); return null; }) : Promise.resolve(null);
     return first.then(function (r) { return r || valhalla(a, b, mode); }).catch(function () { return null; }).then(function (r) {
       return r || osrm(a, b, mode).catch(function () { return null; });
     }).then(function (r) {
