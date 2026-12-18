@@ -30,6 +30,8 @@
   function kakaoMapLink(name, lat, lng) { return 'https://map.kakao.com/link/map/' + encodeURIComponent(clean(name) || '위치') + ',' + lat.toFixed(5) + ',' + lng.toFixed(5); }
   /* 네이버지도: 네이버가 스스로 /p/?title=&lng=&lat= 로 바꿔 주는 형식 (2026-11-07 확인) */
   function naverMapLink(name, lat, lng) { return 'https://map.naver.com/?lng=' + lng.toFixed(5) + '&lat=' + lat.toFixed(5) + '&title=' + encodeURIComponent(clean(name) || '위치'); }
+  /* v5.8 문자·복사 문구용 짧은 지도 링크: 누르면 카카오맵이 열리고, 그 페이지에 네이버지도·T맵 버튼도 있음 */
+  function shortMapLink(lat, lng) { return ODIGO_URL + 'go.html?' + lat.toFixed(5) + ',' + lng.toFixed(5); }
   function odigoPinLink(name, lat, lng) { return ODIGO_URL + '?pin=' + lat.toFixed(6) + ',' + lng.toFixed(6) + '&n=' + encodeURIComponent(clean(name).slice(0, 40)); }
 
   var lastFix = null;   /* 마지막으로 확인한 내 위치 (이 화면을 연 동안만, 저장하지 않음) */
@@ -53,12 +55,12 @@
     else L.push('현장 조사 중입니다. 현재 위치를 알립니다.');
     if (me) {
       L.push('현재 내 위치' + (me.last ? '(마지막 확인 위치)' : ''));
-      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink('위치', me.lat, me.lng)); L.push('· 네이버지도 ' + naverMapLink('위치', me.lat, me.lng)); }
+      if (!forKakao) L.push('· 지도 ' + shortMapLink(me.lat, me.lng));
       L.push('GPS 확인 · ' + hm(me.at) + ' / 정확도 약 ±' + Math.round(me.acc) + 'm');
     } else if (st.meNote) L.push('현재 내 위치 · ' + st.meNote);
     if (t) {
       L.push('조사 목적지 · ' + clean(t.name));
-      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink('위치', t.lat, t.lng)); L.push('· 네이버지도 ' + naverMapLink('위치', t.lat, t.lng));   /* v5.7 문구 링크는 이름을 「위치」로 줄임 (이름은 위 줄에 있음) */ }
+      if (!forKakao) L.push('· 지도 ' + shortMapLink(t.lat, t.lng));   /* v5.8 링크 1개 (카카오맵 바로, 네이버지도·T맵 버튼) */
     }
     return L.join('\n');
   }
