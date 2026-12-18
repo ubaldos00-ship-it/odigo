@@ -1,4 +1,4 @@
-/* 어디고 v5.7 위치정보 창 (2026-12-19)
+/* 어디고 v5.7 위치정보 창 (2026-12-19) · v5.8 행정복지센터를 행정동 이름으로 먼저 찾고(관할 표시) 무인민원발급창구 등은 뺌
    · 지도에서 고른 위치(롱프레스·검색 결과)의 「ⓘ 위치정보」 버튼 → 아래 시트
    · 주소: 도로명·건물명·지번·우편번호·좌표 (카카오 좌표→주소)
    · 행정구역: 행정동·법정동 (카카오 좌표→행정구역)
@@ -17,7 +17,7 @@
   var OFFICES = [
     { ko: '경찰서', kw: ['경찰서'], ok: /경찰서$/, n: 1 },
     { ko: '지구대·파출소', kw: ['지구대', '파출소'], ok: /(지구대|파출소|치안센터)$/, n: 2 },
-    { ko: '행정복지센터', kw: ['행정복지센터', '주민센터'], ok: /(행정복지센터|주민센터|읍사무소|면사무소|동사무소)$/, n: 1 },
+    { ko: '행정복지센터', kw: ['행정복지센터', '주민센터'], ok: /(행정복지센터|주민센터|읍사무소|면사무소|동사무소)$/, no: /무인|민원발급|발급기|별관|분소/, n: 1, byRegion: true },
     { ko: '119안전센터', kw: ['119안전센터', '소방서'], ok: /(119안전센터|119지역대|소방서)$/, n: 1 },
     { ko: '보건소', kw: ['보건소', '보건지소'], ok: /(보건소|보건지소|보건진료소)$/, n: 1 }
   ];
@@ -31,15 +31,19 @@
       } catch (e) { res([]); }
     });
   }
-  function nearOffice(o, lat, lng) {
-    return Promise.all(o.kw.map(function (k) { return kw(k, lat, lng); })).then(function (lists) {
+  /* v5.8 행정복지센터는 행정동 이름으로 먼저 찾음 (「동천동 행정복지센터」 = 관할) · 무인민원발급창구 등은 뺌 */
+  function nearOffice(o, lat, lng, dong) {
+    var kws = o.kw.slice(), own = '';
+    if (o.byRegion && dong) { own = dong.replace(/\s+/g, ''); kws.unshift(dong + ' 행정복지센터'); }
+    return Promise.all(kws.map(function (k) { return kw(k, lat, lng); })).then(function (lists) {
       var seen = {}, all = [];
       lists.forEach(function (l) { l.forEach(function (x) {
         var nm = String(x.place_name || '').trim();
-        if (seen[x.id] || !o.ok.test(nm)) return;
-        seen[x.id] = 1; all.push({ name: nm, tel: x.phone || '', d: +x.distance || 0, addr: x.road_address_name || x.address_name || '' });
+        if (seen[x.id] || !o.ok.test(nm) || (o.no && o.no.test(nm))) return;
+        seen[x.id] = 1;
+        all.push({ name: nm, tel: x.phone || '', d: +x.distance || 0, mine: !!own && nm.replace(/\s+/g, '').indexOf(own) === 0 });
       }); });
-      all.sort(function (a, b) { return a.d - b.d; });
+      all.sort(function (a, b) { return (b.mine - a.mine) || a.d - b.d; });
       return all.slice(0, o.n);
     });
   }
@@ -107,7 +111,8 @@
         '<tr><th>좌표</th><td>' + ll + ' ' + app.copyBtn(ll) + '</td></tr></table>';
     });
 
-    kakaoOk.then(function (ok) { return ok ? regionAt(lat, lng) : null; }).then(function (r) {
+    var regP = kakaoOk.then(function (ok) { return ok ? regionAt(lat, lng) : null; });
+    regP.then(function (r) {
       if (!alive()) return;
       if (!r) { $('piReg').innerHTML = '<p class="muted">확인하지 못했습니다.</p>'; return; }
       var h = r.h, b = r.b;
@@ -129,16 +134,17 @@
         '</table>' + (x.basis === '카카오 주소 기준' ? '<p class="pi-note">지적도가 밀린 지역이라 카카오 주소 기준으로 찾았습니다.</p>' : '');
     });
 
-    kakaoOk.then(function (ok) {
-      if (!ok) return null;
-      return Promise.all(OFFICES.map(function (of) { return nearOffice(of, lat, lng).then(function (l) { return { of: of, l: l }; }); }));
+    Promise.all([kakaoOk, regP]).then(function (a) {
+      if (!a[0]) return null;
+      var dong = a[1] && a[1].h ? a[1].h.region_3depth_name : '';
+      return Promise.all(OFFICES.map(function (of) { return nearOffice(of, lat, lng, dong).then(function (l) { return { of: of, l: l }; }); }));
     }).then(function (rs) {
       if (!alive()) return;
       if (!rs) { $('piOff').innerHTML = '<p class="muted">카카오 검색에 연결하지 못했습니다.</p>'; return; }
       $('piOff').innerHTML = rs.map(function (r) {
         if (!r.l.length) return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span class="muted">20km 안에서 찾지 못함</span></div>';
         return r.l.map(function (x) {
-          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span>' + esc(x.name) + ' <small class="muted">' + dist(x.d) + '</small></span>' +
+          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span>' + esc(x.name) + ' <small class="muted">' + dist(x.d) + (x.mine ? ' · 관할' : '') + '</small></span>' +
             (x.tel ? '<a class="pi-tel" href="tel:' + esc(x.tel.replace(/[^\d+]/g, '')) + '">📞 ' + esc(x.tel) + '</a>' : '<span class="muted">번호 없음</span>') + '</div>';
         }).join('');
       }).join('');
