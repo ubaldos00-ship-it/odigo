@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v5.3 (2026-12-18) 길찾기에 카카오모빌리티 자동차 길찾기 연결 — 중계 서버(AWS Lambda odigo-route, 서울, 하루 9,500건 제한·DynamoDB odigo_route_usage)로 회전 금지·실시간 교통 반영 경로로 안내. 한도 초과·실패·주소 없음이면 예전 무료 경로(Valhalla→OSRM). 카카오 경로일 때는 다른 경로를 미리 계산하지 않음(한도 아끼기), 재탐색 때 진행 방향(angle) 전달 -->
+<!-- 어디고 odigo v5.4 (2026-12-18) 브이월드 지도가 안 될 때(점검·장애) 팝업으로 물어본 뒤 카카오·네이버 지도로 전환 — 30초 안에 지도 그림 4장 넘게 실패·성공보다 실패가 많으면 「카카오 지도로 보기 / 네이버 지도로 / 그대로 두기(30분 묻지 않음)」, 길 안내 중에는 알림만 -->
+<!-- (이전) 어디고 odigo v5.3 (2026-12-18) 길찾기에 카카오모빌리티 자동차 길찾기 연결 — 중계 서버(AWS Lambda odigo-route, 서울, 하루 9,500건 제한·DynamoDB odigo_route_usage)로 회전 금지·실시간 교통 반영 경로로 안내. 한도 초과·실패·주소 없음이면 예전 무료 경로(Valhalla→OSRM). 카카오 경로일 때는 다른 경로를 미리 계산하지 않음(한도 아끼기), 재탐색 때 진행 방향(angle) 전달 -->
 <!-- (이전) 어디고 odigo v5.2 (2026-12-18) 교통상황 표시 — 양방향을 두 줄로 확실히 나눔(진행 방향 오른쪽으로 선 폭만큼 띄움), 선마다 흰 테두리(항공영상에서도 보이게), 「정보 없음」은 회색 실선(끊겨 보이지 않게), 15~60분 전 관측은 흐린 색, 확대 15 이상 진행 방향 화살표 -->
 <!-- (이전) 어디고 odigo v5.1 (2026-11-26) 조사표 1단계 — 핀 카드 「📋 조사표」(조사 대상 기간·상태 미작성/작성 중/완료·조사표 열기·이전 기록), 운영 일정(가축동향 3·9월, 축비·농비·농가경제 매월, 생산량 연 1회), 2026년 가축동향조사표 3종(돼지 표본·닭 전수·오리 전수) 작성·임시저장·완료 검증·자동 합계, 같은 핀·업무·기간은 한 건(중복 없음), 저장 안 한 입력 보관, 다른 창 동시 수정 충돌 알림, 조사표 저장소(IndexedDB surveys, 기록별 암호화), 백업·업무별 공유·가져오기에 조사표 포함(충돌은 기존 유지), 핀 삭제 시 조사표도 삭제, 내 조사구 찾기에 연락처 이름·전화번호 일부·농장명·층·조사구·축종·작물(전화번호·연락처 이름은 카카오로 보내지 않음) -->
 <!-- (이전) 어디고 odigo v5.0 (2026-11-26) 저장소를 IndexedDB 하나(odigo_db)로 옮김 — 키와 자료를 같은 DB에, 조사구·방문·설정을 기록마다 따로 암호화, 바뀐 기록만 저장(한 트랜잭션), 처음 열 때 예전 자료(localStorage odigo_vault_v2)를 옮긴 뒤 모든 기록을 다시 읽어 대조하고 맞을 때만 사용(실패하면 예전 방식으로 계속·자료 보존, 예전 자료 30일 보관), 다른 탭 변경 반영·같은 기록 동시 수정 시 덮어쓰지 않고 알림, 브라우저 저장소 지우기 보호 요청, 백업 알림(14일), ⓘ에 저장 방식·사용량·마지막 백업 표시. 화면·기능 변경 없음 -->
@@ -67,7 +68,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=5.3">
+<link rel="stylesheet" href="css/odigo.css?v=5.4">
 </head>
 <body>
 
@@ -158,13 +159,13 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=5.3"></script>
-<script src="js/store.js?v=5.3"></script>
-<script src="js/survey.js?v=5.3"></script>
-<script src="js/odigo.js?v=5.3"></script>
-<script src="js/layers.js?v=5.3"></script>
-<script src="js/safety.js?v=5.3"></script>
-<script src="js/files.js?v=5.3"></script>
-<script src="js/nav.js?v=5.3"></script>
+<script src="js/nearby.js?v=5.4"></script>
+<script src="js/store.js?v=5.4"></script>
+<script src="js/survey.js?v=5.4"></script>
+<script src="js/odigo.js?v=5.4"></script>
+<script src="js/layers.js?v=5.4"></script>
+<script src="js/safety.js?v=5.4"></script>
+<script src="js/files.js?v=5.4"></script>
+<script src="js/nav.js?v=5.4"></script>
 </body>
 </html>

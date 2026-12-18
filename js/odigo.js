@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v5.3';
+  var APP_VERSION = 'v5.4';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
   var KAKAO_JS_KEY = 'd714e9625ae9e816526288f6cde536a9';
@@ -330,7 +330,59 @@
   })();
   map.on('moveend', function () { var c = map.getCenter(); saveJSON(VIEW_KEY, { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), z: +map.getZoom().toFixed(2) }); });
   var tileErrShown = false;
-  map.on('error', function (e) { if (!tileErrShown && e && e.sourceId) { tileErrShown = true; toast('배경지도 일부를 불러오지 못했습니다'); } });
+  /* v5.4 브이월드가 안 될 때(점검·장애): 바로 바꾸지 않고 팝업으로 물어본 뒤 카카오·네이버 지도로 전환
+     · 브이월드 지도 그림(배경·항공·하이브리드·지적도 등)이 30초 안에 4장 넘게 실패하고, 성공보다 실패가 많으면 물어봄
+     · 「그대로 두기」를 누르면 30분 동안 다시 묻지 않음 · 길 안내 중에는 팝업 대신 알림만 */
+  var vwFail = [], vwOk = [], vwAskedAt = 0;
+  function isVw(e) { var u = e && e.error && (e.error.url || (e.error.message || '')) || ''; return /vworld/i.test(u) || (e && /^(base|sat|hybrid)$/.test(e.sourceId || '')); }
+  map.on('data', function (e) { if (e && e.dataType === 'source' && e.tile && /^(base|sat|hybrid)$/.test(e.sourceId || '')) { vwOk.push(Date.now()); if (vwOk.length > 40) vwOk.shift(); } });
+  map.on('error', function (e) {
+    if (isVw(e)) {
+      var now = Date.now(); vwFail.push(now);
+      vwFail = vwFail.filter(function (t) { return now - t < 30000; }); vwOk = vwOk.filter(function (t) { return now - t < 30000; });
+      if (vwFail.length >= 4 && vwFail.length > vwOk.length && now - vwAskedAt > 1800000) { vwAskedAt = now; askVworldDown(); }
+      return;
+    }
+    if (!tileErrShown && e && e.sourceId) { tileErrShown = true; toast('배경지도 일부를 불러오지 못했습니다'); }
+  });
+  function askVworldDown() {
+    if (document.body.classList.contains('nav-mode')) { toast('브이월드 지도가 응답하지 않습니다 · 안내가 끝나면 KAKAO 버튼으로 바꿀 수 있습니다'); return; }
+    if (!window.OdigoLayers || !OdigoLayers.openAlt) { toast('브이월드 지도가 응답하지 않습니다 (점검 중일 수 있음)'); return; }
+    var body = openSheet('🗺 브이월드 지도가 안 됩니다',
+      '<p>브이월드 지도가 응답하지 않습니다. 브이월드 <b>점검 중</b>이거나 연결 문제일 수 있습니다.</p>' +
+      '<p class="muted">카카오·네이버 지도: 핀·오늘 방문 번호·내 위치는 보이지만 지적도·주변정보는 안 보이고 회전(방향 추적)이 안 됩니다(북쪽이 위). 임시 지도(OpenStreetMap): 어디고 지도 그대로라 회전·3D·길 안내·주변정보가 되고, 지적도만 없습니다. 조사표·목록·길찾기 계산은 어느 쪽이든 그대로 됩니다.</p>' +
+      '<div class="row"><button class="btn primary" id="vwKakao" style="flex:1">🟡 카카오 지도로 보기</button><button class="btn" id="vwNaver" style="flex:1">🟢 네이버 지도로</button></div>' +
+      '<div class="row"><button class="btn full" id="vwOsm">🧭 임시 지도 (OpenStreetMap · 회전·3D·핀·주변정보 그대로, 지적도 없음)</button></div>' +
+      '<div class="row"><button class="btn cancel full" id="vwStay">그대로 두기 (30분 동안 묻지 않음)</button></div>' +
+      '<p class="muted">브이월드가 다시 되면 카카오·네이버 화면 위쪽 「× 어디고 지도로」를 누르세요. 언제든 왼쪽 아래 KAKAO·NAVER 버튼으로도 바꿀 수 있습니다.</p>');
+    body.querySelector('#vwKakao').addEventListener('click', function () { closeSheet(); OdigoLayers.openAlt('kakao'); });
+    body.querySelector('#vwNaver').addEventListener('click', function () { closeSheet(); OdigoLayers.openAlt('naver'); });
+    body.querySelector('#vwStay').addEventListener('click', function () { closeSheet(); });
+    body.querySelector('#vwOsm').addEventListener('click', function () { closeSheet(); useOsm(true); });
+  }
+  /* 임시 지도: 어디고 지도(MapLibre) 안에서 배경 그림만 OpenStreetMap 으로 → 회전·3D·길 안내·핀·주변정보 그대로
+     (OpenStreetMap 타일 사용 규칙: 출처 표시, 잠깐 쓰는 용도 — 브이월드가 되면 돌아가기) */
+  function useOsm(on) {
+    if (on) {
+      if (!map.getSource('osm')) map.addSource('osm', { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자' });
+      if (!map.getLayer('osm')) map.addLayer({ id: 'osm', type: 'raster', source: 'osm' }, 'base');
+      ['base', 'sat', 'hybrid'].forEach(function (id) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none'); });
+      var bar = $('osmBar');
+      if (!bar) { bar = document.createElement('div'); bar.id = 'osmBar'; bar.className = 'osm-bar'; document.body.appendChild(bar); }
+      bar.innerHTML = '임시 지도(OpenStreetMap) 사용 중 <button type="button">브이월드로 돌아가기</button>';
+      bar.hidden = false;
+      bar.querySelector('button').onclick = function () { useOsm(false); };
+      toast('임시 지도로 바꿨습니다 · 브이월드가 되면 위쪽 「브이월드로 돌아가기」');
+    } else {
+      if (map.getLayer('osm')) map.removeLayer('osm');
+      var b = (window.OdigoLayers && OdigoLayers.base && OdigoLayers.base()) || 'Sat';
+      if (map.getLayer(b === 'Base' ? 'base' : 'sat')) map.setLayoutProperty(b === 'Base' ? 'base' : 'sat', 'visibility', 'visible');
+      if (b !== 'Base' && map.getLayer('hybrid')) map.setLayoutProperty('hybrid', 'visibility', 'visible');
+      var bar2 = $('osmBar'); if (bar2) bar2.hidden = true;
+      vwFail = []; vwAskedAt = 0;
+      toast('브이월드 지도로 돌아갔습니다');
+    }
+  }
 
   /* ───────── 조사구 핀 (HTML 마커 = 레이어보다 항상 위) ───────── */
   var markers = {};

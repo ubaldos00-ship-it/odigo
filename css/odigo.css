@@ -778,3 +778,9 @@ body.nav-mode .fab-col { bottom: calc(86px + var(--safe-b, 0px)); }
 .sv-msg ul { margin: 4px 0 0 18px; padding: 0; }
 .sv-msg { color: #c92a2a; font-size: 13.5px; }
 .warn-t { color: #c92a2a; }
+
+/* v5.4 임시 지도(OpenStreetMap) 표시 줄 */
+.osm-bar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top, 0px)); background: #fff4e6; color: #7c2d12; border: 1.5px solid #f08c00; border-radius: 12px; padding: 5px 8px 5px 12px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.2); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.osm-bar[hidden] { display: none; }
+.osm-bar button { border: 0; background: #f08c00; color: #fff; border-radius: 8px; padding: 4px 8px; font-weight: 800; }
+body.nav-mode .osm-bar { display: none; }
