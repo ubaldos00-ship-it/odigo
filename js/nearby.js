@@ -416,7 +416,10 @@
      · 속도: 화면 범위만 ITS trafficInfo 실시간 조회, 켜져 있고 화면이 보일 때만 2분마다 갱신
      · 상태(v3.5): 국가교통정보센터 지도와 같은 「제한속도 대비」 기준 — 원활 80% 이상, 서행 40~80%, 정체 40% 미만
        (제한속도 = 표준노드링크 MAX_SPD. 제한속도가 없는 구간만 예전 어디고 기준 고속 70/40·그 외 30/15km/h)
-     · 15분보다 오래된 관측·속도 없음 = 「정보 없음」(회색 점선) — 오래된 자료를 실시간처럼 칠하지 않음 */
+     · 15분보다 오래된 관측·속도 없음 = 「정보 없음」(회색 점선) — 오래된 자료를 실시간처럼 칠하지 않음
+     · v5.2 (2026-12-18, 카카오·네이버 비교 요청): 양방향을 두 줄로 확실히 나눔(진행 방향 오른쪽으로 선 폭만큼 띄움),
+       선마다 흰 테두리(항공영상에서도 보이게), 「정보 없음」은 끊겨 보이지 않게 회색 실선,
+       15~60분 지난 관측은 흐린 색으로 표시(끊김 방지, 실시간 아님 표시), 확대 15↑ 진행 방향 화살표 */
   var LINK_DIR = 'data/links/';
   /* ITS 응답 공통 확인 (v3.6): 월 호출 한도 초과(resultCode 4001)를 알아보고 언제 재개되는지 안내 */
   var itsQuotaAt = 0;
@@ -437,7 +440,7 @@
     itsQuotaAt = Date.now();
     app().toast('국가교통정보센터 이번 달 호출 한도가 다 차서 교통상황·교통 CCTV를 잠시 쓸 수 없습니다 · ' + itsResumeText() + ' 다시 열립니다(한도를 늘리면 바로 재개)');
   }
-  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 120000, STALE_MIN = 15;
+  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 120000, STALE_MIN = 15, OLD_MIN = 60;
   var TRAFFIC_COLORS = { 1: '#2b9a3e', 2: '#f2b705', 3: '#d9230f', 0: '#adb5bd' };   /* ITS 지도와 비슷한 초록·노랑·빨강 */
   var TRAFFIC_LABEL = { 1: '원활', 2: '서행', 3: '정체', 0: '정보 없음' };
   var linkMeta = null, linkMetaP = null, linkCells = {}, links = {};   /* links[linkId] = {name, rank, coords} */
@@ -462,10 +465,10 @@
     }).catch(function () { delete linkCells[key]; throw new Error('cell'); });
     return linkCells[key];
   }
-  function trafficStatus(rank, spd, t, ms) {
+  function obsAge(t) { if (!t) return 1e9; var y = +t.slice(0, 4), mo = +t.slice(4, 6) - 1, d = +t.slice(6, 8), h = +t.slice(8, 10), mi = +t.slice(10, 12); return (Date.now() - new Date(y, mo, d, h, mi).getTime()) / 60000; }   /* 기기 시각 = 한국 시간 가정 */
+  function trafficStatus(rank, spd, t, ms, maxAge) {
     if (spd == null || !t) return 0;
-    var y = +t.slice(0, 4), mo = +t.slice(4, 6) - 1, d = +t.slice(6, 8), h = +t.slice(8, 10), mi = +t.slice(10, 12);
-    if ((Date.now() - new Date(y, mo, d, h, mi).getTime()) / 60000 > STALE_MIN) return 0;   /* 기기 시각 = 한국 시간 가정 */
+    if (obsAge(t) > (maxAge || STALE_MIN)) return 0;
     if (ms > 0) { var q = spd / ms; return q >= 0.8 ? 1 : q >= 0.4 ? 2 : 3; }   /* ITS 지도와 같은 제한속도 대비 */
     var fast = rank === 101 || rank === 102;   /* 고속국도·도시고속도로 */
     if (fast) return spd >= 70 ? 1 : spd >= 40 ? 2 : 3;
@@ -480,13 +483,32 @@
     map.addSource('nb-traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     /* 아이콘 레이어(주차장·CCTV)보다 아래 */
     var before = ['nb-parking-cluster', 'nb-cctv-cluster', 'nb-vcam-cluster'].filter(function (id) { return map.getLayer(id); })[0];
+    /* v5.2 선 폭·띄움: 두 방향 선 사이가 겹치지 않게 띄움(offset) ≥ 폭/2 + 테두리 */
+    var W = ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.5, 17, 6];
+    var OFF = ['interpolate', ['linear'], ['zoom'], 11, 1.8, 14, 3, 17, 4.8];
+    var CASE = ['interpolate', ['linear'], ['zoom'], 11, 3.2, 14, 5, 17, 8];
+    map.addLayer({ id: 'nb-traffic-case', type: 'line', source: 'nb-traffic', minzoom: TRAFFIC_MIN_ZOOM,
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': CASE, 'line-offset': OFF, 'line-opacity': 0.85 } }, before);
     map.addLayer({ id: 'nb-traffic-none', type: 'line', source: 'nb-traffic', filter: ['==', ['get', 'st'], 0], minzoom: TRAFFIC_MIN_ZOOM,
-      layout: { 'line-cap': 'round' },
-      paint: { 'line-color': TRAFFIC_COLORS[0], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 16, 3], 'line-dasharray': [2, 2], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 16, 2.5], 'line-opacity': 0.8 } }, before);
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': TRAFFIC_COLORS[0], 'line-width': W, 'line-offset': OFF, 'line-opacity': 0.9 } }, before);
     map.addLayer({ id: 'nb-traffic-line', type: 'line', source: 'nb-traffic', filter: ['>', ['get', 'st'], 0], minzoom: TRAFFIC_MIN_ZOOM,
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: { 'line-color': ['match', ['get', 'st'], 1, TRAFFIC_COLORS[1], 2, TRAFFIC_COLORS[2], 3, TRAFFIC_COLORS[3], TRAFFIC_COLORS[0]],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.5, 17, 6], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-opacity': 0.95 } }, before);
+        'line-width': W, 'line-offset': OFF, 'line-opacity': ['case', ['==', ['get', 'old'], 1], 0.5, 0.97] } }, before);
+    /* 진행 방향 화살표 (확대 15↑) — 링크 모양은 시작 노드 → 끝 노드 방향 */
+    if (!map.hasImage('nb-tr-arrow')) {
+      var cv = document.createElement('canvas'); cv.width = 24; cv.height = 24; var g = cv.getContext('2d');
+      g.translate(12, 12); g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#ffffff';
+      g.beginPath(); g.moveTo(-4, -5); g.lineTo(3, 0); g.lineTo(-4, 5); g.stroke();
+      map.addImage('nb-tr-arrow', g.getImageData(0, 0, 24, 24), { pixelRatio: 2 });
+    }
+    map.addLayer({ id: 'nb-traffic-arrow', type: 'symbol', source: 'nb-traffic', minzoom: 15,
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'icon-image': 'nb-tr-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.8, 18, 1.2],
+        'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-offset': [0, 4.6] },   /* 선 방향 기준 오른쪽(= 그 방향 선 위)으로 옮김 · 확대 15~18 에서 OFF 와 거의 같음 */
+      paint: { 'icon-translate': [0, 0], 'icon-opacity': 0.9 } }, before);
     ['nb-traffic-line', 'nb-traffic-none'].forEach(function (id) {
       map.on('click', id, function (e) { var f = e.features && e.features[0]; if (f) showTrafficPopup(f.properties.lid, e.lngLat); });
       map.on('mouseenter', id, function () { map.getCanvas().style.cursor = 'pointer'; });
@@ -500,7 +522,7 @@
   }
   function setTrafficVisible(on) {
     var map = app().map;
-    ['nb-traffic-line', 'nb-traffic-none'].forEach(function (id) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); });
+    ['nb-traffic-case', 'nb-traffic-line', 'nb-traffic-none', 'nb-traffic-arrow'].forEach(function (id) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); });
   }
   function startTrafficTimer() { stopTrafficTimer(); trafficInterval = setInterval(function () { if (!document.hidden) refreshTraffic(true); }, TRAFFIC_REFRESH_MS); }
   function stopTrafficTimer() { if (trafficInterval) { clearInterval(trafficInterval); trafficInterval = null; } }
@@ -514,9 +536,10 @@
       var c = L.coords, inView = false;
       for (var i = 0; i < c.length; i++) { if (c[i][0] >= w && c[i][0] <= e && c[i][1] >= s && c[i][1] <= n) { inView = true; break; } }
       if (!inView) return;
-      var sp = speeds[lid];
+      var sp = speeds[lid], st = trafficStatus(L.rank, sp ? sp.v : null, sp ? sp.t : '', L.ms), old = 0;
+      if (!st && sp) { st = trafficStatus(L.rank, sp.v, sp.t, L.ms, OLD_MIN); old = st ? 1 : 0; }   /* 15~60분 전 관측 = 흐리게 */
       feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: c },
-        properties: { lid: lid, st: trafficStatus(L.rank, sp ? sp.v : null, sp ? sp.t : '', L.ms) } });
+        properties: { lid: lid, st: st, old: old } });
     });
     map.getSource('nb-traffic').setData({ type: 'FeatureCollection', features: feats });
   }
@@ -757,7 +780,7 @@
       attribution: '치안정보 © <a href="https://www.safemap.go.kr" target="_blank" rel="noopener">생활안전지도</a>(행정안전부)·경찰청, 공공누리 4유형' });
     /* 내 장소 핀(HTML)·아이콘·교통선보다 아래, 배경지도 바로 위 */
     var ovFirst = map.getStyle().layers.filter(function (l) { return l.id.indexOf('ov-') === 0; })[0];   /* v2.4 레이어 패널 중첩보다 아래 */
-    var before = (ovFirst && ovFirst.id) || ['nb-traffic-none', 'nb-traffic-line', 'nb-cctv-cluster', 'nb-parking-cluster', 'nb-vcam-cluster'].filter(function (id) { return map.getLayer(id); })[0];
+    var before = (ovFirst && ovFirst.id) || ['nb-traffic-case', 'nb-traffic-none', 'nb-traffic-line', 'nb-cctv-cluster', 'nb-parking-cluster', 'nb-vcam-cluster'].filter(function (id) { return map.getLayer(id); })[0];
     map.addLayer({ id: 'nb-safety', type: 'raster', source: 'nb-safety', minzoom: SAFETY_MIN_ZOOM, paint: { 'raster-opacity': safetyOpacity } }, before);
   }
   function setSafety(on) {
@@ -867,7 +890,7 @@
         (L.id === 'parking' ? '<div class="nb-legend"><span class="lg" style="background:#1971c2">P</span>공영 <span class="lg" style="background:#868e96">P</span>민영 · 확대 ' + PARK_MIN_ZOOM + ' 이상에서 표시</div>' +
           '<div class="row" style="margin:8px 0 0"><button class="btn" id="nbParkMe">🧭 내 주변 주차장</button></div>' : '') +
         (L.id === 'cctvLoc' ? '<div class="nb-legend"><span class="lg" style="background:#495057">◉</span>설치 위치 · 확대 ' + CCTV_MIN_ZOOM + ' 이상에서 표시 · 영상 없음</div>' : '') +
-        (L.id === 'traffic' ? '<div class="nb-legend"><span class="tr-bar" style="background:' + TRAFFIC_COLORS[1] + '"></span>원활 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[2] + '"></span>서행 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[3] + '"></span>정체 <span class="tr-bar dash"></span>정보 없음 · 확대 ' + TRAFFIC_MIN_ZOOM + ' 이상 (시군도 ' + MINOR_MIN_ZOOM + ' 이상)</div>' : '') +
+        (L.id === 'traffic' ? '<div class="nb-legend"><span class="tr-bar" style="background:' + TRAFFIC_COLORS[1] + '"></span>원활 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[2] + '"></span>서행 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[3] + '"></span>정체 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[0] + '"></span>정보 없음 · 흐린 색 = 15~60분 전 관측 · 길 한쪽 = 한 방향(오른쪽 통행) · 확대 ' + TRAFFIC_MIN_ZOOM + ' 이상 (시군도 ' + MINOR_MIN_ZOOM + ' 이상)</div>' : '') +
         (L.id === 'cctvVideo' ?'<div class="nb-legend"><span class="lg" style="background:#1c7ed6">▶</span>고속도로·국도 · 확대 ' + VCAM_MIN_ZOOM + ' 이상에서 표시</div>' : '') +
         (L.id === 'safety' ? '<div class="nb-legend sf-legend">' + [1, 2, 3, 4, 5].map(function (g) {
             return '<span><img src="https://www.safemap.go.kr/images/icon_new/security_' + (g * 2) + '.svg" alt="">' + g + '등급</span>'; }).join('') +

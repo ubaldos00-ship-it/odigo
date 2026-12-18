@@ -1,4 +1,6 @@
-/* 어디고 v4.5 — 검색어로 출발·도착 고르기, 아래쪽 남은 시간·거리·도착 예정, 잘못된 재탐색 고침(선분 거리·2번 연속·GPS 정확도), 단속카메라·과속방지턱 표시·음성
+/* 어디고 v5.3 — 카카오모빌리티 자동차 길찾기(회전 제한·실시간 교통 반영) 연결. 중계 서버(KAKAO_RELAY)가 하루 9,500건까지만 받고,
+   실패·한도 초과·주소 미설정이면 예전처럼 무료 경로(Valhalla → OSRM)로 계산
+   어디고 v4.5 — 검색어로 출발·도착 고르기, 아래쪽 남은 시간·거리·도착 예정, 잘못된 재탐색 고침(선분 거리·2번 연속·GPS 정확도), 단속카메라·과속방지턱 표시·음성
    어디고 v4.3 — 안내 모드: 자동차 표시(진행 방향)·3D 기울임·차는 화면 아래쪽, 경로 위 화살표, 지나온 길 지우기, 위·아래 메뉴 숨김(안내창은 끌어서 옮기기)
    어디고 v4.2 — 경로 「추천(고속도로+최단)」 추가·기본값
    어디고 v4.1 — 경로 고르기(고속도로 우선·최단거리·무료도로, Valhalla 공개 서버 · 실패하면 OSRM) + 음성 안내(휴대폰 내장 한국어 음성)
@@ -12,6 +14,10 @@
   'use strict';
   var OSRM = 'https://router.project-osrm.org/route/v1/driving/';
   var VALHALLA = 'https://valhalla1.openstreetmap.de/route';
+  /* v5.3 카카오 길찾기 중계 서버 주소 (Cloudflare Worker). 비어 있으면 카카오를 쓰지 않음. 키는 중계 서버에만 있음 */
+  var KAKAO_RELAY = 'https://zx2y566rc3m73wmtfmvsqmrjdi0mpbyx.lambda-url.ap-northeast-2.on.aws';
+  var KAKAO_OFF_KEY = 'odigo_kakaoRouteOff';   /* 한도 초과한 날(한국 날짜) — 그날은 카카오를 부르지 않음 */
+  var KPRI = { mix: ['RECOMMEND', ''], hw: ['TIME', ''], short: ['DISTANCE', ''], free: ['RECOMMEND', 'toll'] };
   var MODES = [
     { id: 'mix', name: '추천', sub: '고속도로+최단', opt: { use_highways: 1, use_distance: 0.7 } },   /* v4.2: 고속도로 우선 + 거리 비중 0.7 */
     { id: 'hw', name: '고속도로 우선', opt: { use_highways: 1, use_tolls: 1 } },
@@ -165,7 +171,8 @@
     route(a, b, me).then(function (r) {
       if (!r) return;
       st.alt[me] = r; useRoute(r); fitRoute(); open();
-      var rest = MODES.filter(function (m) { return m.id !== me && !st.alt[m.id]; }), k = 0;
+      /* 카카오 경로면 다른 경로는 미리 계산하지 않음(무료 한도 아끼기) — 버튼을 누를 때 계산 */
+      var rest = r.src === 'kakao' ? [] : MODES.filter(function (m) { return m.id !== me && !st.alt[m.id]; }), k = 0;
       (function next() {
         if (k >= rest.length || st.start !== a || st.end !== b) return;
         var m = rest[k++];
@@ -180,7 +187,7 @@
   }
   function summaryHtml() {
     var r = st.route;
-    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + ')</small></div>' +
+    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && !kakaoReady() ? ' · 오늘 카카오 무료 한도 다 씀' : '')) + ')</small></div>' +
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
       '<label class="chk-all"><input type="checkbox" id="nvVoice"' + (st.voice ? ' checked' : '') + '> 🔊 음성 안내</label>' +
       '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·과속방지턱 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
@@ -241,10 +248,48 @@
         steps: (r.legs[0] && r.legs[0].steps || []).filter(function (s) { return s.maneuver; }).map(function (s) { var t = osrmText(s); return { text: t[0], voice: t[0], icon: t[1], distance: s.distance, time: s.duration || 0, loc: s.maneuver.location }; }) };
     });
   }
+  function kstDay() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
+  function kakaoReady() { return !!KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') !== kstDay(); }
+  /* 카카오 안내 타입 → 화살표 (문서 guide type 표) */
+  function kIcon(t) {
+    if (t === 100) return '🚗'; if (t === 101) return '🏁'; if (t === 1000) return '📍';
+    if (t === 1 || t === 26 || t === 25 || t === 24) return '↰'; if (t === 2 || t === 20 || t === 21 || t === 22) return '↱';
+    if (t === 5 || t === 27 || t === 28 || t === 82 || t === 8 || t === 11 || t === 43 || t === 46 || t === 48) return '↖';
+    if (t === 6 || t === 18 || t === 19 || t === 83 || t === 9 || t === 12 || t === 44 || t === 47 || t === 49) return '↗';
+    if (t === 3) return '↶'; if ((t >= 30 && t <= 41) || (t >= 70 && t <= 81)) return '⟳';
+    return '↑';
+  }
+  /* 카카오모빌리티 자동차 길찾기 — 회전 금지·실시간 교통 반영. 화면 형식(coords·steps)으로 바꿔 돌려줌 */
+  function kakao(a, b, mode) {
+    var pm = KPRI[mode] || KPRI.mix;
+    var o = a.lng.toFixed(6) + ',' + a.lat.toFixed(6) + (a.cur && st.guiding && isFinite(st.carH) ? ',angle=' + Math.round(st.carH) % 360 : '');
+    var q = 'origin=' + encodeURIComponent(o) + '&destination=' + encodeURIComponent(b.lng.toFixed(6) + ',' + b.lat.toFixed(6)) + '&priority=' + pm[0] + (pm[1] ? '&avoid=' + pm[1] : '');
+    return fetch(KAKAO_RELAY.replace(/\/$/, '') + '/directions?' + q).then(function (r) {
+      if (r.status === 429) { lsSet(KAKAO_OFF_KEY, kstDay()); return null; }   /* 오늘 무료 한도 다 씀 → 오늘은 무료 경로 */
+      if (!r.ok) return null;
+      return r.json();
+    }).then(function (d) {
+      var rt = d && d.routes && d.routes[0];
+      if (!rt || rt.result_code !== 0) return null;
+      var c = [], steps = [], gs = [];
+      (rt.sections || []).forEach(function (sec) {
+        (sec.roads || []).forEach(function (rd) { var v = rd.vertexes || []; for (var i = 0; i + 1 < v.length; i += 2) { var p = [v[i], v[i + 1]]; var l = c[c.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) c.push(p); } });
+        gs = gs.concat(sec.guides || []);
+      });
+      if (c.length < 2) return null;
+      gs.forEach(function (g, i) {
+        var nx = gs[i + 1], txt = g.guidance || g.name || '';
+        if (g.type === 101) txt = '목적지 도착';
+        steps.push({ text: txt, voice: txt, icon: kIcon(g.type), distance: nx ? nx.distance || 0 : 0, time: nx ? nx.duration || 0 : 0, loc: [g.x, g.y] });
+      });
+      return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, steps: steps };
+    });
+  }
   function route(a, b, mode, quiet) {
     if (!a || !b) return Promise.resolve(null);
     if (!quiet) A().toast('경로를 계산하는 중…');
-    return valhalla(a, b, mode).catch(function () { return null; }).then(function (r) {
+    var first = kakaoReady() ? kakao(a, b, mode).catch(function () { return null; }) : Promise.resolve(null);
+    return first.then(function (r) { return r || valhalla(a, b, mode); }).catch(function () { return null; }).then(function (r) {
       return r || osrm(a, b, mode).catch(function () { return null; });
     }).then(function (r) {
       if (!r && !quiet) A().toast('경로를 찾지 못했습니다 (인터넷 확인, 도로에서 너무 먼 위치일 수 있습니다)');
