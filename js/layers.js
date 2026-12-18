@@ -372,7 +372,32 @@
     selPopup = new maplibregl.Popup({ closeOnClick: false, maxWidth: '290px' }).setLngLat(ll).setHTML('<div class="li-pop"><b>토지정보</b><p class="muted">조회 중…</p></div>').addTo(map());
     selPopup.on('close', function () { if (map().getSource('ov-sel')) map().getSource('ov-sel').setData(EMPTY); });
     var pop = selPopup;
-    Promise.all([
+    landData(lat, lng).then(function (o) {
+      if (pop !== selPopup) return;
+      if (!o.f) { pop.setHTML('<div class="li-pop"><b>토지정보</b><p class="muted">이 지점의 필지를 찾지 못했습니다.</p></div>'); return; }
+      var p = o.f.properties, jimok = o.jimok, uses = o.uses, agri = o.agri, jiga = o.jiga;
+      map().getSource('ov-sel').setData({ type: 'FeatureCollection', features: [o.f] });
+      pop.setHTML('<div class="li-pop"><b>' + esc(p.addr || p.jibun || '') + '</b>' +
+        '<table class="kv">' +
+        '<tr><th>지목</th><td>' + esc(jimok) + '</td></tr>' +
+        '<tr><th>PNU</th><td>' + esc(p.pnu || '—') + '</td></tr>' +
+        '<tr><th>공시지가</th><td>' + jigaHtml(o) + '</td></tr>' +
+        '<tr><th>용도지역</th><td>' + (uses.length ? esc(uses.join(', ')) : '정보 없음') + '</td></tr>' +
+        '<tr><th>농업진흥</th><td>' + (agri.length ? esc(agri.join(', ')) : '해당 없음') + '</td></tr>' +
+        '<tr><th>면적</th><td><span class="muted">이 자료에는 없음</span></td></tr>' +
+        '</table>' +
+        (o.moved && o.basis === '카카오 주소 기준' ? '<p class="li-warn">이 지역은 지적도가 실제와 밀려 있을 수 있어 카카오 주소 기준으로 조회했습니다.</p>' : '') +
+        '<div class="src">조회 ' + pad2(t0.getHours()) + ':' + pad2(t0.getMinutes()) + ' · 출처 브이월드(국토교통부)' + (o.basis === '카카오 주소 기준' ? ' · 위치 확인 카카오' : '') + '</div></div>');
+    });
+  }
+  function jigaHtml(o) {
+    var p = o.f.properties;
+    return o.jiga ? num(o.jiga) + ' 원/㎡' + (p.gosi_year ? ' <small>(' + esc(p.gosi_year) + '년' + (p.gosi_month ? ' ' + Number(p.gosi_month) + '월' : '') + ' 공시)</small>' : '') : '정보 없음';
+  }
+  var JIMOK = { 전: '전', 답: '답', 과: '과수원', 목: '목장용지', 임: '임야', 광: '광천지', 염: '염전', 대: '대', 장: '공장용지', 학: '학교용지', 차: '주차장', 주: '주유소용지', 창: '창고용지', 도: '도로', 철: '철도용지', 제: '제방', 천: '하천', 구: '구거', 유: '유지', 양: '양어장', 수: '수도용지', 공: '공원', 체: '체육용지', 원: '유원지', 종: '종교용지', 사: '사적지', 묘: '묘지', 잡: '잡종지' };
+  /* v5.7 필지 자료만 조회 (토지정보 팝업·위치정보 창 공용) → { f, basis, moved, jimok, jiga, uses, agri } · f 없으면 필지 못 찾음 */
+  function landData(lat, lng) {
+    return Promise.all([
       q1('LP_PA_CBND_BUBUN', pointFilter(lng, lat), true),
       kakaoPnu(lat, lng),
       q1('LT_C_UQ111', pointFilter(lng, lat), false, 5),
@@ -389,26 +414,15 @@
       }
       return next.then(function (f) { return { f: f, basis: basis, uq: r[2], ag: r[3], moved: kk && vw && vw.properties.pnu !== kk.pnu }; });
     }).then(function (o) {
-      if (pop !== selPopup) return;
-      if (!o.f) { pop.setHTML('<div class="li-pop"><b>토지정보</b><p class="muted">이 지점의 필지를 찾지 못했습니다.</p></div>'); return; }
-      var p = o.f.properties, jb = String(p.jibun || ''), m = jb.match(/^(\S+)\s*(\S*)$/);
-      var jimok = m && m[2] ? m[2] : '—';
-      var uses = (o.uq || []).map(function (f) { return f.properties.uname; }).filter(Boolean);
-      var agri = (o.ag || []).map(function (f) { return f.properties.uname; }).filter(Boolean);
-      var jiga = Number(p.jiga) || 0;
-      map().getSource('ov-sel').setData({ type: 'FeatureCollection', features: [o.f] });
-      pop.setHTML('<div class="li-pop"><b>' + esc(p.addr || jb) + '</b>' +
-        '<table class="kv">' +
-        '<tr><th>지목</th><td>' + esc(jimok) + '</td></tr>' +
-        '<tr><th>PNU</th><td>' + esc(p.pnu || '—') + '</td></tr>' +
-        '<tr><th>공시지가</th><td>' + (jiga ? num(jiga) + ' 원/㎡' + (p.gosi_year ? ' <small>(' + esc(p.gosi_year) + '년' + (p.gosi_month ? ' ' + Number(p.gosi_month) + '월' : '') + ' 공시)</small>' : '') : '정보 없음') + '</td></tr>' +
-        '<tr><th>용도지역</th><td>' + (uses.length ? esc(uses.join(', ')) : '정보 없음') + '</td></tr>' +
-        '<tr><th>농업진흥</th><td>' + (agri.length ? esc(agri.join(', ')) : '해당 없음') + '</td></tr>' +
-        '<tr><th>면적</th><td><span class="muted">이 자료에는 없음</span></td></tr>' +
-        '</table>' +
-        (o.moved && o.basis === '카카오 주소 기준' ? '<p class="li-warn">이 지역은 지적도가 실제와 밀려 있을 수 있어 카카오 주소 기준으로 조회했습니다.</p>' : '') +
-        '<div class="src">조회 ' + pad2(t0.getHours()) + ':' + pad2(t0.getMinutes()) + ' · 출처 브이월드(국토교통부)' + (o.basis === '카카오 주소 기준' ? ' · 위치 확인 카카오' : '') + '</div></div>');
-    });
+      if (!o.f) return o;
+      /* v5.7 지번 끝 글자 = 지목 약자 ("899-1대", "산12 임" 모두) → 정식 이름 */
+      var p = o.f.properties, jb = String(p.jibun || ''), m = jb.match(/^산?\s*[\d-]+\s*([가-힣]+)$/);
+      o.jimok = m ? (JIMOK[m[1]] ? JIMOK[m[1]] + (JIMOK[m[1]] !== m[1] ? ' (' + m[1] + ')' : '') : m[1]) : '—';
+      o.uses = (o.uq || []).map(function (f) { return f.properties.uname; }).filter(Boolean);
+      o.agri = (o.ag || []).map(function (f) { return f.properties.uname; }).filter(Boolean);
+      o.jiga = Number(p.jiga) || 0;
+      return o;
+    }, function () { return { f: null }; });
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -712,7 +726,7 @@
     function go() { addLayers(); }
     if (m.isStyleLoaded()) go(); else m.once('load', go);
   }
-  window.OdigoLayers = { isLandInfo: function () { return on('landinfo'); }, closePanel: closePanel, base: function () { return st.base; },
+  window.OdigoLayers = { landData: landData, jigaHtml: jigaHtml, isLandInfo: function () { return on('landinfo'); }, closePanel: closePanel, base: function () { return st.base; },
     openAlt: function (kind, opt) { if (panelOpen) closePanel(); openAlt(kind, opt); } };
   /* 검색창 아래 빠른 버튼 */
   document.querySelectorAll('[data-quick]').forEach(function (b) { b.addEventListener('click', function () { if (panelOpen) closePanel(); openAlt(b.getAttribute('data-quick'), { traffic: true }); }); });

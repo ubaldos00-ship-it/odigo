@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v5.6';
+  var APP_VERSION = 'v5.7';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
   var KAKAO_JS_KEY = 'd714e9625ae9e816526288f6cde536a9';
@@ -1668,7 +1668,7 @@
         try {
           new kakao.maps.services.Places().keywordSearch(q, function (r, st) {
             res(st === kakao.maps.services.Status.OK ? r.map(function (x) {
-              return { kind: '장소', name: x.place_name, addr: x.road_address_name || x.address_name, lat: +x.y, lng: +x.x };
+              return { kind: '장소', name: x.place_name, addr: x.road_address_name || x.address_name, jibun: x.road_address_name ? x.address_name : '', tel: x.phone || '', lat: +x.y, lng: +x.x };
             }) : []);
           }, { location: new kakao.maps.LatLng(c.lat, c.lng), sort: kakao.maps.services.SortBy.ACCURACY });
         } catch (e) { res([]); }
@@ -1706,6 +1706,21 @@
         } catch (e) { res(null); }
       });
     });
+  }
+  /* v5.7 좌표 → 도로명·지번·우편번호·건물명 (롱프레스 팝업·위치정보 창) */
+  function addrDetail(lat, lng) {
+    return ensureKakao().then(function (ok) {
+      if (!ok) return null;
+      return new Promise(function (res) {
+        try {
+          new kakao.maps.services.Geocoder().coord2Address(lng, lat, function (r, st) {
+            if (st !== kakao.maps.services.Status.OK || !r.length) { res(null); return; }
+            var ra = r[0].road_address, ja = r[0].address;
+            res({ road: ra ? ra.address_name : '', jibun: ja ? ja.address_name : '', zip: ra && ra.zone_no || '', bldg: ra && ra.building_name || '' });
+          });
+        } catch (e) { res(null); }
+      });
+    }).catch(function () { return null; });
   }
   function reverseGeocode(lat, lng) {
     return ensureKakao().then(function (ok) {
@@ -1807,8 +1822,10 @@
     tempMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([r.lng, r.lat]).addTo(map);
     if (!noFly) map.flyTo({ center: [r.lng, r.lat], zoom: Math.max(map.getZoom(), 16) });
     var wrap = document.createElement('div');
-    wrap.innerHTML = '<b>' + esc(r.name) + '</b> <span class="cpw">' + copyBtn(r.addr) + '</span><div class="pop-addr">' + esc(r.addr || (r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + ' · 주소 확인 중…')) + '</div>' + mapAppBtns(r.name, r.lat, r.lng) +
-      '<div class="pop-2"><button class="btn primary" data-s>조사구로 등록</button><button class="btn" data-nav>🚗 길찾기</button></div>' +
+    wrap.innerHTML = '<div class="pop-h"><b>' + esc(r.name) + '</b> <span class="cpw">' + copyBtn(r.addr) + '</span></div>' +
+      '<div class="pop-addr">' + esc(r.jibun && r.jibun !== r.addr ? '지번 ' + r.jibun : (r.addr ? '' : r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + ' · 주소 확인 중…')) + '</div>' +
+      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button></div>' +
+      '<div class="pop-2"><button class="btn primary" data-s>조사구 등록</button><button class="btn" data-nav>🚗 길찾기</button></div>' +
       '<button class="btn sf-go full" data-sf style="margin-top:6px">🚨 이 위치 보내기</button>';
     var pop = new maplibregl.Popup({ offset: 40, closeButton: true, closeOnClick: false, maxWidth: '280px' })
       .setLngLat([r.lng, r.lat]).setDOMContent(wrap).addTo(map);
@@ -1818,7 +1835,10 @@
       if (!db.profile) { openProfile(true); return; }
       openSiteForm(r, null);
     });
-    wrap.querySelector('[data-nav]').addEventListener('click', function () { openNav(r.addr || r.name, r.lat, r.lng); });   /* v4.5 어디고 지도·네이버·카카오·T맵 */
+    wrap.querySelector('[data-nav]').addEventListener('click', function () { openNav(r.addr || r.name, r.lat, r.lng); });
+    wrap.querySelector('[data-info]').addEventListener('click', function () {
+      if (window.OdigoPlaceInfo) OdigoPlaceInfo.open({ name: r.kind === '장소' ? r.name : '', lat: r.lat, lng: r.lng }); else toast('위치정보 기능을 불러오지 못했습니다');
+    });   /* v4.5 어디고 지도·네이버·카카오·T맵 */
     wrap.querySelector('[data-sf]').addEventListener('click', function () {
       if (!db.profile) { openProfile(true); return; }
       openSafety({ name: r.kind === '장소' ? r.name : '지도에서 선택한 위치', addr: r.addr, lat: r.lat, lng: r.lng });
@@ -1851,14 +1871,15 @@
     hideResults();
     var r = { kind: '위치', name: '선택한 위치', addr: '', lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) };
     var wrap = showCandidate(r, true);
-    reverseGeocode(r.lat, r.lng).then(function (a) {
+    addrDetail(r.lat, r.lng).then(function (d) {
       if (tempMarker == null) return;
       var b = wrap.querySelector('b'), ad = wrap.querySelector('.pop-addr');
+      var a = d && (d.road || d.jibun);
       if (!a) { if (ad) ad.textContent = r.lat.toFixed(5) + ', ' + r.lng.toFixed(5); return; }
-      r.addr = a; r.name = a;
+      r.addr = a; r.name = a; r.jibun = d.road ? d.jibun : '';
       if (b) b.textContent = a;
       var cw = wrap.querySelector('.cpw'); if (cw) cw.innerHTML = copyBtn(a);
-      if (ad) ad.textContent = '';
+      if (ad) ad.textContent = r.jibun ? '지번 ' + r.jibun : '';   /* v5.7 도로명 아래 지번 */
     });
   }
 
@@ -2223,7 +2244,7 @@
 
   /* 주변정보·레이어·안전 연락 모듈이 쓰는 공용 기능 */
   window.OdigoApp = { search: function (q) { return searchPlaces(q); }, map: map, stopLocate: function () { if (locMode !== 'off' || meMarker) stopAll(); }, openNav: openNav, openSheet: openSheet, closeSheet: closeSheet, toast: toast, regionOf: regionOf,
-    ensureKakao: ensureKakao, reverseGeocode: reverseGeocode, showSharedPin: showSharedPin,
+    ensureKakao: ensureKakao, reverseGeocode: reverseGeocode, addrDetail: addrDetail, showSharedPin: showSharedPin,
     setPinLabels: setPinLabels, mapAppBtns: mapAppBtns, copyBtn: copyBtn, pwBox: pwBox, pwGet: pwGet, dispName: dispName, openAppOrWeb: openAppOrWeb, pinVars: pinVars, openPinSettings: function () { if (db.profile) openPinSettings(); else openProfile(true); },
     getProfile: function () { return db.profile; }, openSite: function (id, o) { openSite(id, o); },
     fitSites: fitSites, previewMerge: previewMerge, exportBackup: function () { exportBackup(); },

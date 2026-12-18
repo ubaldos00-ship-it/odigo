@@ -53,12 +53,12 @@
     else L.push('현장 조사 중입니다. 현재 위치를 알립니다.');
     if (me) {
       L.push('현재 내 위치' + (me.last ? '(마지막 확인 위치)' : ''));
-      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink('내 위치', me.lat, me.lng)); L.push('· 네이버지도 ' + naverMapLink('내 위치', me.lat, me.lng)); }
+      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink('위치', me.lat, me.lng)); L.push('· 네이버지도 ' + naverMapLink('위치', me.lat, me.lng)); }
       L.push('GPS 확인 · ' + hm(me.at) + ' / 정확도 약 ±' + Math.round(me.acc) + 'm');
     } else if (st.meNote) L.push('현재 내 위치 · ' + st.meNote);
     if (t) {
       L.push('조사 목적지 · ' + clean(t.name));
-      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink(t.name, t.lat, t.lng)); L.push('· 네이버지도 ' + naverMapLink(t.name, t.lat, t.lng)); }
+      if (!forKakao) { L.push('· 카카오맵 ' + kakaoMapLink('위치', t.lat, t.lng)); L.push('· 네이버지도 ' + naverMapLink('위치', t.lat, t.lng));   /* v5.7 문구 링크는 이름을 「위치」로 줄임 (이름은 위 줄에 있음) */ }
     }
     return L.join('\n');
   }
