@@ -2,7 +2,7 @@
    · 저장: OdigoStore.surveyPut (IndexedDB odigo_db › surveys, 기록별 암호화). id = 핀|업무|기간 → 같은 기간은 언제나 한 건
    · 상태: 미작성(기록 없음) / 작성 중(draft) / 완료(done). 방문 기록의 「완료」와 따로 표시
    · 양식 정의(FORMS)와 입력값을 분리하고, 기록마다 formId·formVer 를 저장 → 양식이 바뀌어도 예전 기록은 그때 양식으로 열림
-   · 운영 일정(SCHEDULE): 가축동향 3·9월(어디고 운영 기준, 2026-11 요청서), 축비·농비·농가경제 매월, 생산량 연 1회(작물별 월 추후), 그 밖 미확정
+   · 운영 일정(SCHEDULE): 가축동향 3·6·9·12월(v5.5, 2026-12-19 사용자 요청 · 이전 3·9월), 축비·농비·농가경제 매월, 생산량 연 1회(작물별 월 추후), 그 밖 미확정
    · v5.1 양식: 2026년 가축동향조사표 3종(돼지 표본·닭 전수·오리 전수) — 원문: 0.pdf센터/R2_업로드_가축동향.zip › gachuk/2026/2026_livestock_trend_form.pdf
      항목 이름·합계 규칙은 두당 gachuk.html(v116) 설정과 같은 키를 씀(나중에 두당 자료 가져오기 1:1)
      축비(일계부·원부)·생산량(청취·실측)·농비는 다음 단계, 농가경제는 양식 미확보 → 「양식 준비 중」 표시
@@ -18,7 +18,7 @@
 
   /* ───────── 운영 일정 ───────── */
   var SCHEDULE = {
-    'agri/livestock': { kind: 'month', months: [3, 9], note: '3월·9월 (어디고 운영 기준). 양식에는 3·6·9·12월 칸이 있음' },
+    'agri/livestock': { kind: 'month', months: [3, 6, 9, 12], note: '3·6·9·12월 (분기마다)' },
     'agri/livecost': { kind: 'month', months: 'all', note: '매월' },
     'agri/farmcost': { kind: 'month', months: 'all', note: '매월' },
     'agri/farmecon': { kind: 'month', months: 'all', note: '매월' },
