@@ -60,7 +60,7 @@
     } else if (st.meNote) L.push('현재 내 위치 · ' + st.meNote);
     if (t) {
       L.push('조사 목적지 · ' + clean(t.name));
-      if (!forKakao) L.push('· 지도 ' + shortMapLink(t.lat, t.lng));   /* v5.8 링크 1개 (카카오맵 바로, 네이버지도·T맵 버튼) */
+      if (!forKakao) L.push('· 지도 ' + shortMapLink(t.lat, t.lng));   /* v5.8 링크 1개 · v5.9 누르면 카카오맵·네이버지도·T맵 버튼에서 고름 */
     }
     return L.join('\n');
   }

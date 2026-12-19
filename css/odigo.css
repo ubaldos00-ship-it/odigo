@@ -734,7 +734,7 @@ body.nav-mode .gps-status, body.nav-mode .ly-panel { display: none !important; }
 body.nav-mode .nav-bar { top: calc(8px + env(safe-area-inset-top, 0px)); touch-action: none; cursor: grab; }
 body.nav-mode .nav-bar::before { content: ''; display: block; width: 44px; height: 5px; border-radius: 3px; background: #ced4da; margin: -2px auto 6px; }
 body.nav-mode .fab-col { bottom: calc(18px + var(--safe-b)); }
-.nv-car { width: 40px; height: 40px; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.nv-car { width: 48px; height: 48px; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
 
 /* v4.4 텐아르 답례품 함께 보기 */
 .chip.tg { background: #e6fcf5; color: #087f5b; border: 1px solid #63e6be; font-size: 10.5px; padding: 0 5px; border-radius: 8px; font-weight: 800; }

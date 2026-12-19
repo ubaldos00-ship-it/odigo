@@ -326,7 +326,7 @@
   function carMarker(la, lo) {
     if (!st.car) {
       var el = document.createElement('div'); el.className = 'nv-car';
-      el.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(28,126,214,.18)"/><path d="M20 5 L31 33 L20 27 L9 33 Z" fill="#1c7ed6" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+      el.innerHTML = '<svg viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="21" fill="#e03131" stroke="#fff" stroke-width="3.5"/><path d="M24 10 L33 34 L24 29 L15 34 Z" fill="#fff" stroke-linejoin="round"/></svg>';   /* v5.9 빨간 원 안에 흰 화살표 */
       st.car = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map', anchor: 'center' }).setLngLat([lo, la]).addTo(A().map);
     }
     st.car.setLngLat([lo, la]); st.car.setRotation(st.carH);
@@ -362,8 +362,8 @@
     if (map.getSource('nv-route')) map.getSource('nv-route').setData(data);
     else {
       map.addSource('nv-route', { type: 'geojson', data: data });
-      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 13] } });
-      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1c7ed6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 8] } });
+      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 8, 16, 19]   /* v5.9 더 굵게 */ } });
+      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1c7ed6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 13] } });
       /* v4.3 경로 위 진행 방향 화살표 (중간중간) */
       if (!map.hasImage('nv-arrow')) map.addImage('nv-arrow', arrowImg(), { pixelRatio: 2 });
       map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
