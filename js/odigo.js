@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v6.0';
+  var APP_VERSION = 'v6.1';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
   var KAKAO_JS_KEY = 'd714e9625ae9e816526288f6cde536a9';
@@ -2292,6 +2292,32 @@
     });
   }
 
+  /* v6.1 아이폰 사파리(홈 화면 앱 아님)에만 1회: 7일 자동 삭제 안내 */
+  function isIosSafari() {
+    var ua = navigator.userAgent || '';
+    var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios || navigator.standalone) return false;
+    try { if (matchMedia('(display-mode: standalone)').matches) return false; } catch (e) {}
+    if (/CriOS|FxiOS|EdgiOS|KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|DaumApps|Whale|everytimeApp|BAND\//i.test(ua)) return false;
+    return /Safari\//.test(ua);
+  }
+  function iosSafariTip() {
+    try { if (localStorage.getItem('odigo_iosTip') === '1') return; } catch (e) { return; }
+    if (!isIosSafari() || !$('sheet').hidden) return;
+    try { localStorage.setItem('odigo_iosTip', '1'); } catch (e) {}
+    var b = openSheet('📱 아이폰 사파리 사용 안내',
+      '<p>아이폰 <b>사파리</b>는 어디고를 <b>7일 동안 열지 않으면</b> 저장된 자료를 지울 수 있습니다.</p>' +
+      '<p class="muted">지워질 수 있는 자료: 조사구·방문 기록·조사표</p>' +
+      '<p><b>이렇게 하세요</b></p>' +
+      '<ol style="padding-left:20px;margin:4px 0 10px">' +
+      '<li><b>홈 화면에 추가</b>해서 쓰세요. 사파리 아래 공유 버튼(□↑) › 「홈 화면에 추가」. 홈 화면 앱은 7일 삭제를 받지 않습니다.</li>' +
+      '<li>홈 화면 앱은 사파리와 저장공간이 따로입니다. 사파리에서 <b>전체 백업</b>을 저장한 뒤, 홈 화면 어디고에서 가져오세요.</li>' +
+      '<li>사파리로 계속 쓴다면 <b>1주일에 한 번</b> 백업하세요. (ⓘ › 💾 전체 백업 저장)</li>' +
+      '</ol>' +
+      '<div class="row"><button class="btn primary full" id="iosTipOk">확인</button></div>');
+    b.querySelector('#iosTipOk').addEventListener('click', closeSheet);
+  }
+
   /* ───────── 시작: 암호화 저장소 열기 ───────── */
   function start() {
     if (!window.OdigoStore) { storeStatus = 'nocrypto'; ready = true; toast('저장 모듈을 불러오지 못했습니다'); return; }
@@ -2305,6 +2331,7 @@
       if (r.status === 'nocrypto' || r.status === 'keylost' || r.status === 'legacyfail') { $('btnInfo').click(); return; }
       backupRemind();
       if (!db.profile && !OPENED_BY_PIN) openProfile(true);
+      else if (db.profile) setTimeout(iosSafariTip, 1200);   /* v6.1 처음 설정 창과 겹치지 않게: 설정이 끝난 뒤 다음 열 때 */
       refillRegions(false);
     });
   }

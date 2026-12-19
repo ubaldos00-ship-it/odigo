@@ -2,7 +2,8 @@
 <!-- 어디고 go.html (v3.8, 2026-11-08) — 카카오톡 공유 메시지의 지도 링크를 카카오맵·네이버지도로 넘겨 주는 페이지.
      카카오톡 공유는 등록된 사이트 주소(ubaldos00-ship-it.github.io)의 링크만 허용해서, 이 페이지를 거쳐 지도로 이동함.
      ?t=k(카카오맵)|n(네이버지도)&lat=위도&lng=경도&n=이름
-     v5.8 짧은 형식: go.html?위도,경도 (문자·복사 문구용) · v5.9 자동으로 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고름 · v6.0 t=c(카톡 카드 항목)도 고르기 화면 + 「위치를 보려면 지도를 선택해 주세요」 -->
+     v5.8 짧은 형식: go.html?위도,경도 (문자·복사 문구용) · v5.9 자동으로 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고름 · v6.0 t=c(카톡 카드 항목)도 고르기 화면 + 「위치를 보려면 지도를 선택해 주세요」
+     v6.1 카카오톡 등 앱 안 브라우저면 위쪽에 「크롬으로 열기」 띠 (js/inapp.js) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -14,6 +15,7 @@
 <body>
 <p id="msg">지도로 이동하는 중…</p>
 <p><a class="k" id="lk" href="#">카카오맵으로 열기</a><a class="n" id="ln" href="#">네이버지도로 열기</a><a class="t" id="lt" href="#">T맵으로 열기</a></p>
+<script src="js/inapp.js?v=6.1"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
