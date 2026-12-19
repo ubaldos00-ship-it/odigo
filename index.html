@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v5.9 (2026-12-19) 문자·복사 문구의 지도 링크(go.html?위도,경도)를 누르면 자동으로 카카오맵에 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고르게 함 · 길 안내 경로선을 더 굵게, 현재 위치 표시를 빨간 원 안 흰 화살표로 -->
+<!-- 어디고 odigo v6.0 (2026-12-19) 카톡 카드의 「현재 내 위치」·「조사 목적지」를 누르면 바로 카카오맵으로 가지 않고 지도 고르기 화면(「위치를 보려면 지도를 선택해 주세요」 + 카카오맵·네이버지도·T맵) -->
+<!-- (이전) 어디고 odigo v5.9 (2026-12-19) 문자·복사 문구의 지도 링크(go.html?위도,경도)를 누르면 자동으로 카카오맵에 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고르게 함 · 길 안내 경로선을 더 굵게, 현재 위치 표시를 빨간 원 안 흰 화살표로 -->
 <!-- (이전) 어디고 odigo v5.8 (2026-12-19) 위치정보 창: 행정복지센터를 행정동 이름(예: 동천동 행정복지센터)으로 먼저 찾아 「관할」로 표시, 무인민원발급창구·별관 등은 뺌 · 출장 알림 문자·복사 문구의 지도 링크를 1개로(go.html?위도,경도 → 카카오맵 바로 열림, 뒤로 오면 네이버지도·T맵 버튼) -->
 <!-- (이전) 어디고 odigo v5.7 (2026-12-19) 지도에서 고른 위치 팝업 정리 — 주소 복사 버튼이 닫기(X)와 겹치지 않게, 도로명 아래 지번(작은 글씨), 「조사구로 등록」→「조사구 등록」, 「ⓘ 위치정보」 창 새로 만듦(도로명·건물명·지번·우편번호·좌표, 행정동·법정동, 지목·개별공시지가·용도지역·농업진흥, 오늘 해 뜨고 지는 시각, 가까운 경찰서·지구대/파출소·행정복지센터·119안전센터·보건소 전화, 범죄 통계·주변 주차장 연결) · 출장 알림 문구의 카카오맵·네이버지도 링크를 짧게(이름을 「위치」로) -->
 <!-- (이전) 어디고 odigo v5.6 (2026-12-19) v5.5 내용 + 두당 연결 정리 — 두당 v125 manifest에 launch_handler(navigate-existing)를 넣어, 두당을 앱으로 설치한 PC(크롬·엣지)는 「두당 열기」가 두당 앱 창으로 열림(사용자가 「지원되는 링크 열기」를 켜야 함). 안드로이드는 기기마다 다르고 아이폰은 사파리로 열림 -->
@@ -73,7 +74,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=5.9">
+<link rel="stylesheet" href="css/odigo.css?v=6.0">
 </head>
 <body>
 
@@ -164,14 +165,14 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=5.9"></script>
-<script src="js/store.js?v=5.9"></script>
-<script src="js/survey.js?v=5.9"></script>
-<script src="js/odigo.js?v=5.9"></script>
-<script src="js/layers.js?v=5.9"></script>
-<script src="js/safety.js?v=5.9"></script>
-<script src="js/files.js?v=5.9"></script>
-<script src="js/nav.js?v=5.9"></script>
-<script src="js/placeinfo.js?v=5.9"></script>
+<script src="js/nearby.js?v=6.0"></script>
+<script src="js/store.js?v=6.0"></script>
+<script src="js/survey.js?v=6.0"></script>
+<script src="js/odigo.js?v=6.0"></script>
+<script src="js/layers.js?v=6.0"></script>
+<script src="js/safety.js?v=6.0"></script>
+<script src="js/files.js?v=6.0"></script>
+<script src="js/nav.js?v=6.0"></script>
+<script src="js/placeinfo.js?v=6.0"></script>
 </body>
 </html>

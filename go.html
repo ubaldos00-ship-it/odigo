@@ -2,14 +2,14 @@
 <!-- 어디고 go.html (v3.8, 2026-11-08) — 카카오톡 공유 메시지의 지도 링크를 카카오맵·네이버지도로 넘겨 주는 페이지.
      카카오톡 공유는 등록된 사이트 주소(ubaldos00-ship-it.github.io)의 링크만 허용해서, 이 페이지를 거쳐 지도로 이동함.
      ?t=k(카카오맵)|n(네이버지도)&lat=위도&lng=경도&n=이름
-     v5.8 짧은 형식: go.html?위도,경도 (문자·복사 문구용) · v5.9 자동으로 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고름 -->
+     v5.8 짧은 형식: go.html?위도,경도 (문자·복사 문구용) · v5.9 자동으로 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고름 · v6.0 t=c(카톡 카드 항목)도 고르기 화면 + 「위치를 보려면 지도를 선택해 주세요」 -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>어디고 · 지도로 이동</title>
-<style>body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;margin:0;padding:40px 20px;text-align:center;color:#19352e}a{display:block;max-width:280px;margin:10px auto;padding:12px 18px;border-radius:10px;font-weight:800;text-decoration:none}.k{background:#fee500;color:#3a1d1d}.n{background:#03c75a;color:#fff}.t{background:#3d5afe;color:#fff}</style>
+<style>body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;margin:0;padding:40px 20px;text-align:center;color:#19352e}a{display:block;max-width:280px;margin:10px auto;padding:12px 18px;border-radius:10px;font-weight:800;text-decoration:none}.k{background:#fee500;color:#3a1d1d}.n{background:#03c75a;color:#fff}.t{background:#3d5afe;color:#fff}.nm{font-size:18px}.ask{display:inline-block;margin:10px 0 4px;font-size:16px;font-weight:700}small{color:#6b7b75}</style>
 </head>
 <body>
 <p id="msg">지도로 이동하는 중…</p>
@@ -28,9 +28,11 @@
   document.getElementById('lk').href = k; document.getElementById('ln').href = n;
   document.getElementById('msg').textContent = name + ' (' + la + ', ' + lo + ')';
   document.getElementById('lt').href = 'https://tmap.life/route?goalx=' + lo + '&goaly=' + la + '&goalname=' + en;
-  if (!sm) { location.replace(t === 'n' ? n : k); return; }
-  /* v5.9 짧은 형식: 자동으로 넘기지 않음 — 버튼에서 지도 앱을 고름 */
-  document.getElementById('msg').innerHTML = '<b>지도 앱을 고르세요</b><br><small>' + la + ', ' + lo + '</small>';
+  if (!sm && (t === 'k' || t === 'n')) { location.replace(t === 'n' ? n : k); return; }
+  /* v5.9 짧은 형식 · v6.0 t=c(카톡 카드): 자동으로 넘기지 않음 — 버튼에서 지도 앱을 고름 */
+  var esc = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  document.getElementById('msg').innerHTML = (name !== '위치' ? '<b class="nm">' + esc(name) + '</b><br>' : '') +
+    '<span class="ask">위치를 보려면 지도를 선택해 주세요.</span><br><small>' + la + ', ' + lo + '</small>';
 })();
 </script>
 </body>

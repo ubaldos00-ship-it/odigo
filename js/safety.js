@@ -193,10 +193,10 @@
         if (me && t) {
           /* 목록형: 항목 2개(카카오맵) + 버튼 2개(네이버지도) = 링크 4개 */
           Kakao.Share.sendDefault({
-            objectType: 'list', headerTitle: head.slice(0, 200), headerLink: goLink('k', t.name, t.lat, t.lng),
+            objectType: 'list', headerTitle: head.slice(0, 200), headerLink: goLink('c', t.name, t.lat, t.lng),
             contents: [
-              { title: '📍 현재 내 위치 (카카오맵)', description: meDesc, imageUrl: ICON, link: goLink('k', '내 위치 ' + hm(me.at), me.lat, me.lng) },
-              { title: '🏁 조사 목적지 · ' + clean(t.name) + ' (카카오맵)', description: t.addr || '', imageUrl: ICON, link: goLink('k', t.name, t.lat, t.lng) }
+              { title: '📍 현재 내 위치 (지도 선택)', description: meDesc, imageUrl: ICON, link: goLink('c', '내 위치 ' + hm(me.at), me.lat, me.lng) },
+              { title: '🏁 조사 목적지 · ' + clean(t.name) + ' (지도 선택)', description: t.addr || '', imageUrl: ICON, link: goLink('c', '조사 목적지 · ' + clean(t.name), t.lat, t.lng) }
             ],
             buttons: [
               { title: '내 위치 네이버', link: goLink('n', '내 위치 ' + hm(me.at), me.lat, me.lng) },
@@ -208,7 +208,7 @@
           var L = me ? { name: '내 위치 ' + hm(me.at), lat: me.lat, lng: me.lng, desc: meDesc } : { name: t.name, lat: t.lat, lng: t.lng, desc: (t.addr || '') + (c.meNote ? ' · 현재 위치: ' + c.meNote : '') };
           Kakao.Share.sendDefault({
             objectType: 'feed',
-            content: { title: head.slice(0, 200), description: (me ? '📍 현재 내 위치 · ' : '🏁 조사 목적지 · ') + L.desc, imageUrl: ICON, link: goLink('k', L.name, L.lat, L.lng) },
+            content: { title: head.slice(0, 200), description: (me ? '📍 현재 내 위치 · ' : '🏁 조사 목적지 · ') + L.desc, imageUrl: ICON, link: goLink('c', L.name, L.lat, L.lng) },
             buttons: [{ title: '카카오맵', link: goLink('k', L.name, L.lat, L.lng) }, { title: '네이버지도', link: goLink('n', L.name, L.lat, L.lng) }]
           });
         }
