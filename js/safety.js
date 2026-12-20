@@ -60,7 +60,7 @@
     } else if (st.meNote) L.push('현재 내 위치 · ' + st.meNote);
     if (t) {
       L.push('조사 목적지 · ' + clean(t.name));
-      if (!forKakao) L.push('· 지도 ' + shortMapLink(t.lat, t.lng));   /* v5.8 링크 1개 · v5.9 누르면 카카오맵·네이버지도·T맵 버튼에서 고름 */
+      if (!forKakao) L.push('· 지도 ' + shortMapLink(t.lat, t.lng));   /* v5.8 링크 1개 · v5.9 누르면 지도 고르기 화면 (v6.2 T맵 뺌) */
     }
     return L.join('\n');
   }
@@ -191,17 +191,13 @@
       var meDesc = me ? 'GPS ' + hm(me.at) + ' · 정확도 약 ±' + Math.round(me.acc) + 'm' + (c.meAddr ? ' · ' + c.meAddr : '') : '';
       try {
         if (me && t) {
-          /* 목록형: 항목 2개(카카오맵) + 버튼 2개(네이버지도) = 링크 4개 */
+          /* v6.2 큰 그림 카드(B): 버튼 「현위치 카카오맵」「목적지 카카오맵」 바로 열기 · 그림·글을 누르면 두 곳 고르기 화면(카카오맵·네이버지도) */
+          var both = goLink('c', '내 위치 ' + hm(me.at), me.lat, me.lng);
+          both.mobileWebUrl = both.webUrl = both.webUrl + '&lat2=' + t.lat.toFixed(6) + '&lng2=' + t.lng.toFixed(6) + '&n2=' + encodeURIComponent(('조사 목적지 · ' + clean(t.name)).slice(0, 40));
           Kakao.Share.sendDefault({
-            objectType: 'list', headerTitle: head.slice(0, 200), headerLink: goLink('c', t.name, t.lat, t.lng),
-            contents: [
-              { title: '📍 현위치 카카오맵', description: meDesc, imageUrl: ICON, link: goLink('k', '내 위치 ' + hm(me.at), me.lat, me.lng) }   /* v6.2 항목 = 카카오맵 바로, 버튼 = 네이버지도 바로 (카드당 버튼 2개 제한) */,
-              { title: '🏁 목적지 카카오맵 · ' + clean(t.name), description: t.addr || '', imageUrl: ICON, link: goLink('k', t.name, t.lat, t.lng) }
-            ],
-            buttons: [
-              { title: '현위치 네이버지도', link: goLink('n', '내 위치 ' + hm(me.at), me.lat, me.lng) },
-              { title: '목적지 네이버지도', link: goLink('n', t.name, t.lat, t.lng) }
-            ]
+            objectType: 'feed',
+            content: { title: head.slice(0, 200), description: ('📍 현위치 · ' + meDesc + ' / 🏁 목적지 · ' + clean(t.name) + (t.addr && t.addr !== t.name ? ' · ' + t.addr : '')).slice(0, 400), imageUrl: ICON, link: both },
+            buttons: [{ title: '현위치 카카오맵', link: goLink('k', '내 위치 ' + hm(me.at), me.lat, me.lng) }, { title: '목적지 카카오맵', link: goLink('k', t.name, t.lat, t.lng) }]
           });
         } else {
           /* 위치가 하나뿐이면: 카드 1장 + 카카오맵·네이버지도 버튼 */

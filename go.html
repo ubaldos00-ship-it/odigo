@@ -3,6 +3,7 @@
      카카오톡 공유는 등록된 사이트 주소(ubaldos00-ship-it.github.io)의 링크만 허용해서, 이 페이지를 거쳐 지도로 이동함.
      ?t=k(카카오맵)|n(네이버지도)&lat=위도&lng=경도&n=이름
      v5.8 짧은 형식: go.html?위도,경도 (문자·복사 문구용) · v5.9 자동으로 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고름 · v6.0 t=c(카톡 카드 항목)도 고르기 화면 + 「위치를 보려면 지도를 선택해 주세요」
+     v6.2 T맵 뺌 · lat2/lng2/n2 로 두 곳을 한 화면에서 고름
      v6.1 카카오톡 등 앱 안 브라우저면 위쪽에 「크롬으로 열기」 띠 (js/inapp.js) -->
 <html lang="ko">
 <head>
@@ -10,31 +11,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>어디고 · 지도로 이동</title>
-<style>body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;margin:0;padding:40px 20px;text-align:center;color:#19352e}a{display:block;max-width:280px;margin:10px auto;padding:12px 18px;border-radius:10px;font-weight:800;text-decoration:none}.k{background:#fee500;color:#3a1d1d}.n{background:#03c75a;color:#fff}.t{background:#3d5afe;color:#fff}.nm{font-size:18px}.ask{display:inline-block;margin:10px 0 4px;font-size:16px;font-weight:700}small{color:#6b7b75}</style>
+<style>body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;margin:0;padding:40px 20px;text-align:center;color:#19352e}a{display:block;max-width:280px;margin:10px auto;padding:12px 18px;border-radius:10px;font-weight:800;text-decoration:none}.k{background:#fee500;color:#3a1d1d}.n{background:#03c75a;color:#fff}.pl{margin:18px auto;max-width:300px;padding-top:6px;border-top:1px solid #e3e8e5}.pl:first-child{border-top:0}.nm{font-size:18px}.ask{display:inline-block;margin:10px 0 4px;font-size:16px;font-weight:700}small{color:#6b7b75}</style>
 </head>
 <body>
 <p id="msg">지도로 이동하는 중…</p>
-<p><a class="k" id="lk" href="#">카카오맵으로 열기</a><a class="n" id="ln" href="#">네이버지도로 열기</a><a class="t" id="lt" href="#">T맵으로 열기</a></p>
-<script src="js/inapp.js?v=6.1"></script>
+<div id="box"></div>
 <script>
+/* v6.2 T맵 뺌 · 두 곳(t=c&lat,lng,n + lat2,lng2,n2) 고르기 화면 지원 — 카톡 큰 그림 카드(내 위치+목적지)용 */
 (function () {
   var q = new URLSearchParams(location.search);
   var lat = parseFloat(q.get('lat')), lng = parseFloat(q.get('lng')), t = q.get('t');
   var sm = location.search.match(/^\?(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/);   /* v5.8 짧은 형식 */
-  if (sm) { lat = parseFloat(sm[1]); lng = parseFloat(sm[2]); t = 'k'; }
-  var name = String(q.get('n') || '위치').replace(/[,\n\r]/g, ' ').slice(0, 40);
-  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { document.getElementById('msg').textContent = '위치 정보가 올바르지 않습니다.'; return; }
-  var en = encodeURIComponent(name), la = lat.toFixed(6), lo = lng.toFixed(6);
-  var k = 'https://map.kakao.com/link/map/' + en + ',' + la + ',' + lo;
-  var n = 'https://map.naver.com/?lng=' + lo + '&lat=' + la + '&title=' + en;
-  document.getElementById('lk').href = k; document.getElementById('ln').href = n;
-  document.getElementById('msg').textContent = name + ' (' + la + ', ' + lo + ')';
-  document.getElementById('lt').href = 'https://tmap.life/route?goalx=' + lo + '&goaly=' + la + '&goalname=' + en;
-  if (!sm && (t === 'k' || t === 'n')) { location.replace(t === 'n' ? n : k); return; }
-  /* v5.9 짧은 형식 · v6.0 t=c(카톡 카드): 자동으로 넘기지 않음 — 버튼에서 지도 앱을 고름 */
+  if (sm) { lat = parseFloat(sm[1]); lng = parseFloat(sm[2]); t = 'c'; }
+  function nm(x, d) { return String(x || d).replace(/[,\n\r]/g, ' ').slice(0, 40); }
+  function ok(a, b) { return isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180; }
+  function links(name, a, b) {
+    var en = encodeURIComponent(name), la = a.toFixed(6), lo = b.toFixed(6);
+    return { k: 'https://map.kakao.com/link/map/' + en + ',' + la + ',' + lo, n: 'https://map.naver.com/?lng=' + lo + '&lat=' + la + '&title=' + en, ll: la + ', ' + lo };
+  }
   var esc = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  document.getElementById('msg').innerHTML = (name !== '위치' ? '<b class="nm">' + esc(name) + '</b><br>' : '') +
-    '<span class="ask">위치를 보려면 지도를 선택해 주세요.</span><br><small>' + la + ', ' + lo + '</small>';
+  var msg = document.getElementById('msg'), box = document.getElementById('box');
+  if (!ok(lat, lng)) { msg.textContent = '위치 정보가 올바르지 않습니다.'; return; }
+  var name = nm(q.get('n'), '위치'), L = links(name, lat, lng);
+  if (!sm && (t === 'k' || t === 'n')) { location.replace(t === 'n' ? L.n : L.k); return; }
+  var places = [{ name: name, L: L }];
+  var lat2 = parseFloat(q.get('lat2')), lng2 = parseFloat(q.get('lng2'));
+  if (ok(lat2, lng2)) { var n2 = nm(q.get('n2'), '위치'); places.push({ name: n2, L: links(n2, lat2, lng2) }); }
+  msg.innerHTML = '<span class="ask">위치를 보려면 지도를 선택해 주세요.</span>';
+  box.innerHTML = places.map(function (p) {
+    return '<div class="pl">' + (p.name !== '위치' ? '<b class="nm">' + esc(p.name) + '</b><br>' : '') + '<small>' + p.L.ll + '</small>' +
+      '<a class="k" href="' + p.L.k + '">카카오맵으로 열기</a><a class="n" href="' + p.L.n + '">네이버지도로 열기</a></div>';
+  }).join('');
 })();
 </script>
 </body>
