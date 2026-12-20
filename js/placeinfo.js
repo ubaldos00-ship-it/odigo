@@ -1,4 +1,5 @@
-/* 어디고 v5.7 위치정보 창 (2026-12-19) · v5.8 행정복지센터를 행정동 이름으로 먼저 찾고(관할 표시) 무인민원발급창구 등은 뺌
+/* 어디고 v6.4 (2026-12-20) 행정구역에 시도·시군구 줄, 공공기관에 시군구 농업기술센터(관할 먼저) 추가
+   어디고 v5.7 위치정보 창 (2026-12-19) · v5.8 행정복지센터를 행정동 이름으로 먼저 찾고(관할 표시) 무인민원발급창구 등은 뺌
    · 지도에서 고른 위치(롱프레스·검색 결과)의 「ⓘ 위치정보」 버튼 → 아래 시트
    · 주소: 도로명·건물명·지번·우편번호·좌표 (카카오 좌표→주소)
    · 행정구역: 행정동·법정동 (카카오 좌표→행정구역)
@@ -19,23 +20,28 @@
     { ko: '지구대·파출소', kw: ['지구대', '파출소'], ok: /(지구대|파출소|치안센터)$/, n: 2 },
     { ko: '행정복지센터', kw: ['행정복지센터', '주민센터'], ok: /(행정복지센터|주민센터|읍사무소|면사무소|동사무소)$/, no: /무인|민원발급|발급기|별관|분소/, n: 1, byRegion: true },
     { ko: '119안전센터', kw: ['119안전센터', '소방서'], ok: /(119안전센터|119지역대|소방서)$/, n: 1 },
-    { ko: '보건소', kw: ['보건소', '보건지소'], ok: /(보건소|보건지소|보건진료소)$/, n: 1 }
+    { ko: '보건소', kw: ['보건소', '보건지소'], ok: /(보건소|보건지소|보건진료소)$/, n: 1 },
+    { ko: '농업기술센터', kw: ['농업기술센터'], ok: /농업기술센터$/, no: /분소|상담소|분원/, n: 1, bySgg: true }   /* v6.4 시군구 이름으로 먼저 찾음(관할) */
   ];
 
-  function kw(q, lat, lng) {
+  function kw(q, lat, lng, wide) {
     return new Promise(function (res) {
       try {
+        /* wide: 반경 없이 전국에서 이름으로 찾되 거리는 계산(관할 기관이 20km보다 멀 수 있음) */
+        var op = wide ? { location: new kakao.maps.LatLng(lat, lng), size: 15 } : { location: new kakao.maps.LatLng(lat, lng), radius: 20000, sort: kakao.maps.services.SortBy.DISTANCE, size: 15 };
         new kakao.maps.services.Places().keywordSearch(q, function (r, st) {
           res(st === kakao.maps.services.Status.OK ? r : []);
-        }, { location: new kakao.maps.LatLng(lat, lng), radius: 20000, sort: kakao.maps.services.SortBy.DISTANCE, size: 15 });
+        }, op);
       } catch (e) { res([]); }
     });
   }
   /* v5.8 행정복지센터는 행정동 이름으로 먼저 찾음 (「동천동 행정복지센터」 = 관할) · 무인민원발급창구 등은 뺌 */
-  function nearOffice(o, lat, lng, dong) {
-    var kws = o.kw.slice(), own = '';
+  function nearOffice(o, lat, lng, dong, sgg) {
+    var kws = o.kw.slice(), own = '', wide = {};
     if (o.byRegion && dong) { own = dong.replace(/\s+/g, ''); kws.unshift(dong + ' 행정복지센터'); }
-    return Promise.all(kws.map(function (k) { return kw(k, lat, lng); })).then(function (lists) {
+    /* v6.4 농업기술센터: 「성주군 농업기술센터」처럼 시군구 이름으로 먼저. 구가 있는 시(수원시 장안구)는 시 이름, 광역시의 구·군은 군이면 군, 구면 광역시 이름 */
+    if (o.bySgg && sgg) { own = sgg.replace(/\s+/g, ''); kws.unshift(sgg + ' 농업기술센터'); wide[0] = 1; }
+    return Promise.all(kws.map(function (k, i) { return kw(k, lat, lng, !!wide[i]); })).then(function (lists) {
       var seen = {}, all = [];
       lists.forEach(function (l) { l.forEach(function (x) {
         var nm = String(x.place_name || '').trim();
@@ -57,6 +63,14 @@
         });
       } catch (e) { res(null); }
     });
+  }
+
+  /* v6.4 농업기술센터를 찾을 시군구 이름: 성주군 → 성주군, 수원시 장안구 → 수원시, 대구 달성군 → 달성군, 대구 북구 → 대구광역시 */
+  function agriSgg(h) {
+    if (!h) return '';
+    var s1 = h.region_1depth_name || '', s2 = (h.region_2depth_name || '').split(' ')[0];
+    if (/구$/.test(s2) && /(특별시|광역시)$/.test(s1)) return s1;
+    return s2 || s1;
   }
 
   /* 해 뜨는·지는 시각 (NOAA 간이식). 반환: Date 두 개 또는 null(백야·극야) */
@@ -117,6 +131,7 @@
       if (!r) { $('piReg').innerHTML = '<p class="muted">확인하지 못했습니다.</p>'; return; }
       var h = r.h, b = r.b;
       $('piReg').innerHTML = '<table class="kv">' +
+        (h ? '<tr><th>시도</th><td>' + esc(h.region_1depth_name) + '</td></tr><tr><th>시군구</th><td>' + esc(h.region_2depth_name || '—') + '</td></tr>' : '') +
         (h ? '<tr><th>행정동</th><td>' + esc([h.region_1depth_name, h.region_2depth_name, h.region_3depth_name].filter(Boolean).join(' ')) + '</td></tr>' : '') +
         (b ? '<tr><th>법정동</th><td>' + esc([b.region_3depth_name, b.region_4depth_name].filter(Boolean).join(' ')) + ' <small class="muted">' + esc(b.code) + '</small></td></tr>' : '') +
         '</table>';
@@ -136,15 +151,15 @@
 
     Promise.all([kakaoOk, regP]).then(function (a) {
       if (!a[0]) return null;
-      var dong = a[1] && a[1].h ? a[1].h.region_3depth_name : '';
-      return Promise.all(OFFICES.map(function (of) { return nearOffice(of, lat, lng, dong).then(function (l) { return { of: of, l: l }; }); }));
+      var dong = a[1] && a[1].h ? a[1].h.region_3depth_name : '', sgg = agriSgg(a[1] && a[1].h);
+      return Promise.all(OFFICES.map(function (of) { return nearOffice(of, lat, lng, dong, sgg).then(function (l) { return { of: of, l: l }; }); }));
     }).then(function (rs) {
       if (!alive()) return;
       if (!rs) { $('piOff').innerHTML = '<p class="muted">카카오 검색에 연결하지 못했습니다.</p>'; return; }
       $('piOff').innerHTML = rs.map(function (r) {
-        if (!r.l.length) return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span class="muted">20km 안에서 찾지 못함</span></div>';
+        if (!r.l.length) return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span class="muted">' + (r.of.bySgg ? '찾지 못함' : '20km 안에서 찾지 못함') + '</span></div>';
         return r.l.map(function (x) {
-          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span>' + esc(x.name) + ' <small class="muted">' + dist(x.d) + (x.mine ? ' · 관할' : '') + '</small></span>' +
+          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span>' + esc(x.name) + ' <small class="muted">' + (x.d ? dist(x.d) : '') + (x.mine ? (x.d ? ' · ' : '') + '관할' : '') + '</small></span>' +
             (x.tel ? '<a class="pi-tel" href="tel:' + esc(x.tel.replace(/[^\d+]/g, '')) + '">📞 ' + esc(x.tel) + '</a>' : '<span class="muted">번호 없음</span>') + '</div>';
         }).join('');
       }).join('');

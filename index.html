@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v6.3 (2026-12-20) 카톡·문자로 어디고 주소를 보내면 미리보기 카드가 보이게 og 태그 + og_preview.png(1200×630, 어디고 QR·제목·주소, 텐아르와 같은 형식) -->
+<!-- 어디고 odigo v6.4 (2026-12-20) 어디고 정보 QR·주소·복사·공유, 네비 집·사무실·출발/도착 순서·4가지 경로 거리·시간·큰 안내 화살표, 교통·CCTV API 호출 줄임, 주변정보 켜기 기억(처음 기본값), 치안 🚨 경광등(불빛 회전·팝업), 위치정보 시도·시군구·농업기술센터 -->
+<!-- (이전) 어디고 odigo v6.3 (2026-12-20) 카톡·문자로 어디고 주소를 보내면 미리보기 카드가 보이게 og 태그 + og_preview.png(1200×630, 어디고 QR·제목·주소, 텐아르와 같은 형식) -->
 <!-- (이전) 어디고 odigo v6.2 (2026-12-20) 카톡 카드(내 위치+목적지): 항목 「📍 현위치 카카오맵」「🏁 목적지 카카오맵」은 카카오맵을 바로 열고, 버튼 「현위치 네이버지도」「목적지 네이버지도」는 네이버지도를 바로 엶 → (최종) 큰 주황 그림 카드 + 버튼 「현위치 카카오맵」「목적지 카카오맵」 바로 열기, 그림·글을 누르면 두 곳 고르기 화면(카카오맵·네이버지도, T맵 뺌) -->
 <!-- (이전) 어디고 odigo v6.1 (2026-12-20) 아이폰 사파리(홈 화면 앱 아님)에서만 1회 「7일 동안 안 열면 자료가 지워질 수 있음 · 홈 화면에 추가 · 백업」 안내 창 · 카카오톡 등 앱 안 브라우저로 열리면 위쪽에 「크롬으로 열기」(안드로이드 intent, 아이폰 googlechromes://) · 카톡이면 「사파리로 열기」 띠 (js/inapp.js, go.html에도) -->
 <!-- (이전) 어디고 odigo v6.0 (2026-12-19) 카톡 카드의 「현재 내 위치」·「조사 목적지」를 누르면 바로 카카오맵으로 가지 않고 지도 고르기 화면(「위치를 보려면 지도를 선택해 주세요」 + 카카오맵·네이버지도·T맵) -->
@@ -91,7 +92,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=6.3">
+<link rel="stylesheet" href="css/odigo.css?v=6.4">
 </head>
 <body>
 
@@ -182,15 +183,15 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=6.3"></script>
-<script src="js/store.js?v=6.3"></script>
-<script src="js/survey.js?v=6.3"></script>
-<script src="js/odigo.js?v=6.3"></script>
-<script src="js/layers.js?v=6.3"></script>
-<script src="js/safety.js?v=6.3"></script>
-<script src="js/files.js?v=6.3"></script>
-<script src="js/nav.js?v=6.3"></script>
-<script src="js/placeinfo.js?v=6.3"></script>
-<script src="js/inapp.js?v=6.3"></script>
+<script src="js/nearby.js?v=6.4"></script>
+<script src="js/store.js?v=6.4"></script>
+<script src="js/survey.js?v=6.4"></script>
+<script src="js/odigo.js?v=6.4"></script>
+<script src="js/layers.js?v=6.4"></script>
+<script src="js/safety.js?v=6.4"></script>
+<script src="js/files.js?v=6.4"></script>
+<script src="js/nav.js?v=6.4"></script>
+<script src="js/placeinfo.js?v=6.4"></script>
+<script src="js/inapp.js?v=6.4"></script>
 </body>
 </html>

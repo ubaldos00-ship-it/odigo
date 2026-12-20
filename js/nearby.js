@@ -11,6 +11,13 @@
    · v2.4: 치안 지도를 레이어 패널(layers.js)의 브이월드 중첩(경계·지적 등)보다 아래에 놓음
    · 연결 전 항목은 스위치 잠금·「준비 중」 — 임의 자료를 실제처럼 그리지 않는다.
    · 이 모듈이 실패해도 장소 저장·방문 기록(odigo.js)은 계속 동작하도록 분리. */
+/* 어디고 v6.4 (2026-12-20)
+   · 교통상황·교통 CCTV API 아끼기: 지도를 움직일 때마다(안내 중엔 거의 1초마다) 부르던 것을 고침
+     - 교통상황: 화면보다 넓은 범위(사방 50%)를 한 번 받아 두고, 그 안에서 움직이면 2분까지 다시 부르지 않음 · 최소 30초 간격
+     - 교통 CCTV 위치: 받아 둔 범위 안이면 다시 부르지 않음, 이 기기에 12시간 보관
+   · 주변정보 켜기·끄기 기억: 처음엔 기본값(주차장·치안·교통 CCTV), 사용자가 바꾸면 그 상태를 이 기기에 저장해 다음에도 그대로
+   · 치안·안전정보: 생활안전지도 그림을 그대로 깔지 않고, 그림에서 경광등 위치·등급만 읽어 🚨 표시로 새로 그림
+     (지도를 돌려도 똑바로, 불빛이 도는 효과, 누르면 등급·가까운 경찰관서 팝업) */
 (function () {
   'use strict';
 
@@ -32,13 +39,18 @@
       provider: '국가교통정보센터(ITS) · 고속도로·국도 CCTV',
       basis: '실시간 · 재생을 누를 때만 영상을 불러옵니다', status: 'live',
       note: '점검·장애로 영상이 나오지 않을 수 있으며, 목적지 전체를 비추지 않습니다.' },
-    { id: 'safety', ico: '!', color: '#7048e8', name: '치안·안전정보', stage: '3차',
+    { id: 'safety', ico: '🚨', color: '#7048e8', name: '치안·안전정보', stage: '3차',
       provider: '생활안전지도(행정안전부) · 경찰청 치안사고통계(전체)',
       basis: '최근 3년 9대 범죄 발생을 경찰서·지구대·파출소별 5등급으로 표시 · 갱신 1년', status: 'live',
       note: '표시 위치는 경찰관서이며, 개별 사건 발생 장소나 현재 위험도가 아닙니다.' }
   ];
 
   var state = {};   /* id → 켜짐 여부 */
+  /* v6.4 켜기·끄기 기억 (이 기기) — 없으면 기본값 */
+  var NB_KEY = 'odigo_nbOn', NB_DEF = ['parking', 'safety', 'cctvVideo'], restoring = false;
+  var want = {};   /* 사용자가 원한 상태 — 불러오기 실패로 꺼져도 저장값은 그대로 */
+  function saveState() { if (restoring) return; try { localStorage.setItem(NB_KEY, JSON.stringify(Object.keys(want).filter(function (k) { return want[k]; }))); } catch (e) {} }
+  function savedState() { try { var v = JSON.parse(localStorage.getItem(NB_KEY)); return Array.isArray(v) ? v : null; } catch (e) { return null; } }
 
   function app() { return window.OdigoApp; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -181,8 +193,8 @@
     });
   }
 
-  function setParking(on) {
-    state.parking = on;
+  function setParking(on, quiet) {
+    state.parking = on; want.parking = on; saveState();
     if (!on) { setParkVisible(false); return Promise.resolve(); }
     return Promise.all([loadMeta(), styleReady()]).then(function () {
       ensureParkLayers(); setParkVisible(true); parkHintShown = false; refreshParking();
@@ -383,8 +395,8 @@
       }) });
     });
   }
-  function setCctv(on) {
-    state.cctvLoc = on;
+  function setCctv(on, quiet) {
+    state.cctvLoc = on; want.cctvLoc = on; saveState();
     if (!on) { setCctvVisible(false); if (cctvPopup) cctvPopup.remove(); return Promise.resolve(); }
     return Promise.all([loadCctvMeta(), styleReady()]).then(function () {
       ensureCctvLayers(); setCctvVisible(true); cctvHintShown = false; refreshCctv();
@@ -444,6 +456,7 @@
   var TRAFFIC_COLORS = { 1: '#2b9a3e', 2: '#f2b705', 3: '#d9230f', 0: '#adb5bd' };   /* ITS 지도와 비슷한 초록·노랑·빨강 */
   var TRAFFIC_LABEL = { 1: '원활', 2: '서행', 3: '정체', 0: '정보 없음' };
   var linkMeta = null, linkMetaP = null, linkCells = {}, links = {};   /* links[linkId] = {name, rank, coords} */
+  var trafficBox = null, trafficTry = 0, TRAFFIC_MIN_GAP = 30000;   /* v6.4 받아 둔 범위 {w,s,e,n,at} */
   var speeds = {}, trafficObservedAt = '', trafficLayersAdded = false, trafficTimer = null, trafficInterval = null, trafficAbort = null, trafficPopup = null, trafficHintShown = false;
 
   function loadLinkMeta() {
@@ -557,12 +570,23 @@
     var ids = cellsInBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), linkMeta.cell);
     var shapes = speedOnly ? Promise.resolve() : Promise.all(ids.map(function (id) { return loadLinkCell('major', id); })
       .concat(z >= MINOR_MIN_ZOOM ? ids.map(function (id) { return loadLinkCell('minor', id); }) : []));
+    /* v6.4 받아 둔 범위 안이고 2분이 안 지났으면(또는 30초 안) API를 부르지 않고 그리기만 */
+    var now = Date.now(), tb = trafficBox, inside = tb && b.getWest() >= tb.w && b.getEast() <= tb.e && b.getSouth() >= tb.s && b.getNorth() <= tb.n;
+    if ((tb && inside && now - tb.at < TRAFFIC_REFRESH_MS - 5000) || now - trafficTry < TRAFFIC_MIN_GAP) {
+      if (!speedOnly) shapes.then(function () { renderTraffic(); }, function () {});
+      if (!inside && now - trafficTry < TRAFFIC_MIN_GAP) { clearTimeout(trafficTimer); trafficTimer = setTimeout(function () { refreshTraffic(false); }, TRAFFIC_MIN_GAP - (now - trafficTry) + 200); }
+      return;
+    }
+    trafficTry = now;   /* 실패해도 30초 안에는 다시 부르지 않음 */
     if (trafficAbort) trafficAbort.abort();
     trafficAbort = new AbortController();
     var sig = trafficAbort.signal;
-    var u = 'https://openapi.its.go.kr:9443/trafficInfo?apiKey=' + encodeURIComponent(ITS_KEY) + '&type=all&minX=' + b.getWest().toFixed(5) + '&maxX=' + b.getEast().toFixed(5) +
-      '&minY=' + b.getSouth().toFixed(5) + '&maxY=' + b.getNorth().toFixed(5) + '&getType=json';
+    var pw = Math.min(0.5, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.5, (b.getNorth() - b.getSouth()) * 0.5);
+    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, at: now };
+    var u = 'https://openapi.its.go.kr:9443/trafficInfo?apiKey=' + encodeURIComponent(ITS_KEY) + '&type=all&minX=' + box.w.toFixed(5) + '&maxX=' + box.e.toFixed(5) +
+      '&minY=' + box.s.toFixed(5) + '&maxY=' + box.n.toFixed(5) + '&getType=json';
     var sp = fetch(u, { signal: sig }).then(itsJson).then(function (j) {
+      trafficBox = box;
       var items = ((j.body || (j.response && j.response.body) || {}).items) || [];
       if (!Array.isArray(items)) items = [items];
       var latest = '';
@@ -580,11 +604,11 @@
         if (!sig.aborted) renderTraffic();   /* 도로 모양은 그대로, 속도 없으면 「정보 없음」 */
       });
   }
-  function setTraffic(on) {
-    state.traffic = on;
+  function setTraffic(on, quiet) {
+    state.traffic = on; want.traffic = on; saveState();
     if (!on) { setTrafficVisible(false); stopTrafficTimer(); if (trafficAbort) trafficAbort.abort(); if (trafficPopup) trafficPopup.remove(); return Promise.resolve(); }
     return Promise.all([loadLinkMeta(), styleReady()]).then(function () {
-      ensureTrafficLayers(); setTrafficVisible(true); trafficHintShown = false; refreshTraffic(false); startTrafficTimer();
+      ensureTrafficLayers(); setTrafficVisible(true); trafficHintShown = !!quiet; refreshTraffic(false); startTrafficTimer();
     }).catch(function () { state.traffic = false; app().toast('교통상황을 불러오지 못했습니다 · 잠시 후 다시 시도'); throw new Error('traffic'); });
   }
   function showTrafficPopup(lid, lngLat) {
@@ -613,6 +637,8 @@
   var ITS_KEY = '94125f6fec5e421f9e74a6fe697afdb1';
   var ITS_CCTV = 'https://openapi.its.go.kr:9443/cctvInfo';
   var VCAM_MIN_ZOOM = 9;
+  /* v6.4 받아 둔 범위 목록 [{w,s,e,n,at}] + 위치를 이 기기에 12시간 보관 → 같은 곳은 다시 부르지 않음 */
+  var VCAM_KEY = 'odigo_vcamCache', VCAM_TTL = 12 * 3600e3, vcamBoxes = [];
   var vcamAll = {}, vcamLayersAdded = false, vcamTimer = null, vcamAbort = null, vcamPopup = null, vcamHintShown = false;
   var hlsP = null, player = null;
 
@@ -671,25 +697,49 @@
       if (!vcamHintShown) { vcamHintShown = true; app().toast('지도를 더 확대하면 교통 CCTV가 보입니다'); }
       return;
     }
+    var b = map.getBounds(), now = Date.now();
+    vcamBoxes = vcamBoxes.filter(function (x) { return now - x.at < VCAM_TTL; });
+    if (vcamBoxes.some(function (x) { return b.getWest() >= x.w && b.getEast() <= x.e && b.getSouth() >= x.s && b.getNorth() <= x.n; })) { vcamPaint(); return; }
     if (vcamAbort) vcamAbort.abort();
     vcamAbort = new AbortController();
-    var b = map.getBounds(), sig = vcamAbort.signal;
-    Promise.all(['ex', 'its'].map(function (t) { return itsCctv(t, b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), sig).catch(function (e) { if (e && e.quota) itsQuotaToast(); return e && (e.name === 'AbortError' || e.quota) ? [] : null; }); }))
+    var sig = vcamAbort.signal;
+    var pw = Math.min(0.6, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.6, (b.getNorth() - b.getSouth()) * 0.5);
+    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, at: now };
+    Promise.all(['ex', 'its'].map(function (t) { return itsCctv(t, box.s, box.w, box.n, box.e, sig).catch(function (e) { if (e && e.quota) itsQuotaToast(); return e && (e.name === 'AbortError' || e.quota) ? [] : null; }); }))
       .then(function (res) {
         if (sig.aborted) return;
         if (res.every(function (x) { return x === null; })) { app().toast('교통 CCTV 정보를 불러오지 못했습니다'); return; }
+        if (res.every(function (x) { return x !== null; })) vcamBoxes.push(box);   /* 둘 다 받았을 때만 「받은 범위」로 기억 */
         var changed = false;
         res.filter(Boolean).forEach(function (lst) { lst.forEach(function (c) { var k = c.name + '@' + c.lat.toFixed(4) + ',' + c.lng.toFixed(4); if (!vcamAll[k]) { vcamAll[k] = c; changed = true; } }); });
-        if (!changed) return;
-        map.getSource('nb-vcam').setData({ type: 'FeatureCollection', features: Object.keys(vcamAll).map(function (k) {
-          var c = vcamAll[k]; return { type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { k: k } };
-        }) });
+        vcamSave();
+        if (changed) vcamPaint();
       });
   }
-  function setVcam(on) {
-    state.cctvVideo = on;
+  function vcamPaint() {
+    var src = app().map.getSource('nb-vcam'); if (!src) return;
+    src.setData({ type: 'FeatureCollection', features: Object.keys(vcamAll).map(function (k) {
+      var c = vcamAll[k]; return { type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { k: k } };
+    }) });
+  }
+  function vcamSave() {
+    try {
+      var ks = Object.keys(vcamAll).slice(-4000);
+      localStorage.setItem(VCAM_KEY, JSON.stringify({ boxes: vcamBoxes.slice(-40), items: ks.map(function (k) { var c = vcamAll[k]; return [c.name, +c.lat.toFixed(5), +c.lng.toFixed(5), c.type, c.url ? 1 : 0, c.fmt || '']; }) }));
+    } catch (e) {}
+  }
+  (function vcamLoad() {
+    try {
+      var d = JSON.parse(localStorage.getItem(VCAM_KEY)); if (!d) return;
+      var now = Date.now(); vcamBoxes = (d.boxes || []).filter(function (x) { return now - x.at < VCAM_TTL; });
+      if (!vcamBoxes.length) return;
+      (d.items || []).forEach(function (a) { var c = { name: a[0], lat: a[1], lng: a[2], type: a[3], url: a[4] ? 'cached' : '', fmt: a[5] }; vcamAll[c.name + '@' + c.lat.toFixed(4) + ',' + c.lng.toFixed(4)] = c; });
+    } catch (e) {}
+  })();
+  function setVcam(on, quiet) {
+    state.cctvVideo = on; want.cctvVideo = on; saveState();
     if (!on) { setVcamVisible(false); stopPlayer(); if (vcamPopup) vcamPopup.remove(); if (vcamAbort) vcamAbort.abort(); return Promise.resolve(); }
-    return styleReady().then(function () { ensureVcamLayers(); setVcamVisible(true); vcamHintShown = false; refreshVcam(); });
+    return styleReady().then(function () { ensureVcamLayers(); setVcamVisible(true); vcamHintShown = !!quiet; vcamPaint(); refreshVcam(); });
   }
   function showVcamPopup(c) {
     if (!c) return;
@@ -744,7 +794,7 @@
     var d = 0.003;
     itsCctv(c.type, c.lat - d, c.lng - d, c.lat + d, c.lng + d).then(function (lst) {
       var hit = lst.filter(function (x) { return x.name === c.name; })[0] || lst[0];
-      var url = (hit && hit.url) || c.url;
+      var url = (hit && hit.url) || (c.url !== 'cached' ? c.url : '');
       if (!url) throw new Error('nourl');
       url = url.replace(/^http:\/\//, 'https://');      /* https 페이지에서 재생 가능하도록 (실측: 같은 주소 https 제공) */
       if (player !== me) return;
@@ -769,34 +819,117 @@
      · 키는 생활안전지도에 사이트 주소를 등록해 발급받은 키(화면 노출 전제)
      · 기본 불투명도 60%(투명도 40%), 사용자가 조절 */
   var SAFEMAP_KEY = 'NBZPCVU2-NBZP-NBZP-NBZP-NBZPCVU2L2';
-  var SAFETY_MIN_ZOOM = 11, safetyAdded = false, safetyOpacity = 0.6;
-  function ensureSafetyLayer() {
-    var map = app().map;
-    if (safetyAdded) return;
-    safetyAdded = true;
-    map.addSource('nb-safety', { type: 'raster', tileSize: 512, minzoom: SAFETY_MIN_ZOOM,
-      tiles: ['https://www.safemap.go.kr/openapi2/IF_0075_WMS?serviceKey=' + encodeURIComponent(SAFEMAP_KEY) +
-        '&srs=EPSG:3857&bbox={bbox-epsg-3857}&format=image/png&width=512&height=512&transparent=TRUE'],
-      attribution: '치안정보 © <a href="https://www.safemap.go.kr" target="_blank" rel="noopener">생활안전지도</a>(행정안전부)·경찰청, 공공누리 4유형' });
-    /* 내 장소 핀(HTML)·아이콘·교통선보다 아래, 배경지도 바로 위 */
-    var ovFirst = map.getStyle().layers.filter(function (l) { return l.id.indexOf('ov-') === 0; })[0];   /* v2.4 레이어 패널 중첩보다 아래 */
-    var before = (ovFirst && ovFirst.id) || ['nb-traffic-case', 'nb-traffic-none', 'nb-traffic-line', 'nb-cctv-cluster', 'nb-parking-cluster', 'nb-vcam-cluster'].filter(function (id) { return map.getLayer(id); })[0];
-    map.addLayer({ id: 'nb-safety', type: 'raster', source: 'nb-safety', minzoom: SAFETY_MIN_ZOOM, paint: { 'raster-opacity': safetyOpacity } }, before);
+  var SAFETY_MIN_ZOOM = 11, safetyOpacity = 0.9;
+  /* v6.4 그림(WMS)에서 경광등 테두리 색으로 위치·등급을 읽음 (아이콘 원본 색: security_2~10.svg) */
+  var SF_COL = [[0x32, 0xC9, 0x1A], [0x1D, 0x9E, 0xE7], [0xF1, 0xDB, 0x15], [0xF1, 0x7F, 0x15], [0xF1, 0x3D, 0x15]];
+  var SF_CSS = ['#32c91a', '#1d9ee7', '#e8c800', '#f17f15', '#f13d15'];
+  var sfMarks = {}, sfTimer = null, sfSeq = 0, sfBox = null, sfHooked = false, sfPopup = null;
+  function merc(lng, lat) { return [lng * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 20037508.34 / Math.PI]; }
+  function unmerc(x, y) { return [x / 20037508.34 * 180, Math.atan(Math.exp(y / 20037508.34 * Math.PI)) * 360 / Math.PI - 90]; }
+  function sfGrade(d, i) {
+    if (d[i + 3] < 160) return 0;
+    for (var g = 0; g < 5; g++) { var c = SF_COL[g]; if (Math.abs(d[i] - c[0]) + Math.abs(d[i + 1] - c[1]) + Math.abs(d[i + 2] - c[2]) < 40) return g + 1; }
+    return 0;
   }
-  function setSafety(on) {
-    state.safety = on;
+  /* 색 점을 모아 아이콘 하나(지름 29px)로 묶음 → 가운데 = 경광등 위치 */
+  function sfScan(img, W, H) {
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var g = cv.getContext('2d'); g.drawImage(img, 0, 0, W, H);
+    var d = g.getImageData(0, 0, W, H).data, cl = [];
+    for (var y = 0; y < H; y += 2) for (var x = 0; x < W; x += 2) {
+      var gr = sfGrade(d, (y * W + x) * 4); if (!gr) continue;
+      for (var k = 0; k < cl.length; k++) { var c = cl[k]; if (c.g === gr && Math.abs(c.x / c.n - x) < 24 && Math.abs(c.y / c.n - y) < 24) { c.x += x; c.y += y; c.n++; break; } }
+      if (k === cl.length) cl.push({ x: x, y: y, n: 1, g: gr });
+    }
+    var out = [];
+    cl.forEach(function (c) {   /* 같은 아이콘이 둘로 나뉜 것 합치기 */
+      var cx = c.x / c.n, cy = c.y / c.n;
+      for (var k = 0; k < out.length; k++) { var o = out[k]; if (o.g === c.g && Math.abs(o.x / o.n - cx) < 24 && Math.abs(o.y / o.n - cy) < 24) { o.x += c.x; o.y += c.y; o.n += c.n; return; } }
+      out.push({ x: c.x, y: c.y, n: c.n, g: c.g });
+    });
+    return out.filter(function (o) { return o.n >= 12; }).map(function (o) { return { x: o.x / o.n, y: o.y / o.n, g: o.g }; });
+  }
+  function sfClear() { Object.keys(sfMarks).forEach(function (k) { sfMarks[k].remove(); }); sfMarks = {}; sfBox = null; if (sfPopup) sfPopup.remove(); }
+  function sfDraw(list) {
+    var keep = {};
+    list.forEach(function (p) {
+      var key = p.lng.toFixed(4) + ',' + p.lat.toFixed(4); keep[key] = 1;
+      if (sfMarks[key]) return;
+      var el = document.createElement('div'); el.className = 'sf-mk'; el.style.setProperty('--c', SF_CSS[p.g - 1]); el.style.opacity = safetyOpacity;
+      el.title = '치안사고 ' + p.g + '등급'; el.innerHTML = '<i class="sf-beam"></i><span>🚨</span><b>' + p.g + '</b>';
+      el.addEventListener('click', function (e) { e.stopPropagation(); sfShow(p); });
+      sfMarks[key] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(app().map);   /* 기본 = 화면 기준 → 지도를 돌려도 똑바로 */
+    });
+    Object.keys(sfMarks).forEach(function (k) { if (!keep[k]) { sfMarks[k].remove(); delete sfMarks[k]; } });
+  }
+  function refreshSafety() {
     var map = app().map;
-    if (!on) { if (map.getLayer('nb-safety')) map.setLayoutProperty('nb-safety', 'visibility', 'none'); return Promise.resolve(); }
+    if (!state.safety) return;
+    var z = map.getZoom();
+    if (z < SAFETY_MIN_ZOOM) { sfClear(); return; }
+    var b = map.getBounds(), zb = Math.floor(z * 2);
+    if (sfBox && sfBox.zb === zb && b.getWest() >= sfBox.w && b.getEast() <= sfBox.e && b.getSouth() >= sfBox.s && b.getNorth() <= sfBox.n) return;   /* 받아 둔 범위 안 */
+    var pw = (b.getEast() - b.getWest()) * 0.25, ph = (b.getNorth() - b.getSouth()) * 0.25;
+    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, zb: zb };
+    var p1 = merc(box.w, box.s), p2 = merc(box.e, box.n), res = 40075016.686 / (512 * Math.pow(2, z));
+    var W = Math.round((p2[0] - p1[0]) / res), H = Math.round((p2[1] - p1[1]) / res), k = Math.max(1, Math.max(W, H) / 2048);
+    W = Math.max(64, Math.round(W / k)); H = Math.max(64, Math.round(H / k));
+    var seq = ++sfSeq, img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (seq !== sfSeq || !state.safety) return;
+      var pts;
+      try { pts = sfScan(img, W, H); } catch (e) { app().toast('치안정보 그림을 읽지 못했습니다'); return; }
+      sfBox = box;
+      sfDraw(pts.map(function (q) { var ll = unmerc(p1[0] + q.x / W * (p2[0] - p1[0]), p2[1] - q.y / H * (p2[1] - p1[1])); return { lng: ll[0], lat: ll[1], g: q.g }; }));
+    };
+    img.onerror = function () { if (seq === sfSeq) app().toast('치안정보를 불러오지 못했습니다 · 잠시 후 다시 시도'); };
+    img.src = 'https://www.safemap.go.kr/openapi2/IF_0075_WMS?serviceKey=' + encodeURIComponent(SAFEMAP_KEY) +
+      '&srs=EPSG:3857&bbox=' + [p1[0], p1[1], p2[0], p2[1]].map(function (v) { return v.toFixed(1); }).join(',') + '&format=image/png&width=' + W + '&height=' + H + '&transparent=TRUE';
+  }
+  /* 경광등 누르면: 등급 설명 + 가까운 경찰관서(카카오) + 범죄 통계·위치정보 */
+  function sfShow(p) {
+    var map = app().map, A = app();
+    if (sfPopup) sfPopup.remove();
+    var wrap = document.createElement('div'); wrap.className = 'pub-pop';
+    wrap.innerHTML = '<div class="pub-tag">공공데이터 · 치안사고통계(전체)</div>' +
+      '<b style="display:block;margin:2px 0">🚨 치안사고 <span style="color:' + SF_CSS[p.g - 1] + '">' + p.g + '등급</span> <small class="muted">(1 낮음 ~ 5 높음)</small></b>' +
+      '<div class="sf-off muted">가까운 경찰관서 찾는 중…</div>' +
+      '<p class="crime-note" style="margin:4px 0 6px">최근 3년 9대 범죄 발생을 경찰서·지구대·파출소 관할별로 나눈 등급입니다. 표시 위치는 경찰관서이며, 지금의 위험도가 아닙니다.</p>' +
+      '<div class="row" style="margin:0"><button class="btn sm" data-c>📊 범죄 통계</button><button class="btn sm" data-i>ⓘ 위치정보</button></div>' +
+      '<div class="src" style="margin-top:6px">생활안전지도(행정안전부)·경찰청 · 경찰관서 이름: 카카오</div>';
+    wrap.querySelector('[data-c]').addEventListener('click', function () { crimeSheet(p.lat, p.lng, '이 경찰관서 주변', ''); });
+    wrap.querySelector('[data-i]').addEventListener('click', function () { if (window.OdigoPlaceInfo) OdigoPlaceInfo.open({ name: wrap.getAttribute('data-name') || '', lat: p.lat, lng: p.lng }); });
+    sfPopup = new maplibregl.Popup({ offset: 18, maxWidth: '290px', closeOnClick: true }).setLngLat([p.lng, p.lat]).setDOMContent(wrap).addTo(map);
+    var off = wrap.querySelector('.sf-off');
+    (A.ensureKakao ? A.ensureKakao() : Promise.resolve(false)).then(function (ok) {
+      if (!ok) { off.textContent = '경찰관서 이름은 카카오 연결 뒤 보입니다.'; return; }
+      var P = new kakao.maps.services.Places(), all = [];
+      return Promise.all(['파출소', '지구대', '경찰서', '치안센터'].map(function (q) {
+        return new Promise(function (res) { P.keywordSearch(q, function (r, st) { if (st === kakao.maps.services.Status.OK) all = all.concat(r); res(); }, { location: new kakao.maps.LatLng(p.lat, p.lng), radius: 600, sort: kakao.maps.services.SortBy.DISTANCE }); });
+      })).then(function () {
+        var hit = all.filter(function (x) { return /(경찰서|지구대|파출소|치안센터)$/.test(String(x.place_name || '').trim()); }).sort(function (a, b) { return a.distance - b.distance; })[0];
+        if (!hit) { off.textContent = '600m 안에서 경찰관서 이름을 찾지 못했습니다.'; return; }
+        wrap.setAttribute('data-name', hit.place_name);
+        off.className = 'sf-off';
+        off.innerHTML = '<b>' + esc(hit.place_name) + '</b> <small class="muted">' + fmtDist(+hit.distance) + '</small>' + (hit.phone ? ' · <a href="tel:' + esc(hit.phone.replace(/[^\d+]/g, '')) + '">📞 ' + esc(hit.phone) + '</a>' : '');
+      });
+    }).catch(function () { off.textContent = '경찰관서 이름을 찾지 못했습니다.'; });
+  }
+  function setSafety(on, quiet) {
+    state.safety = on; want.safety = on; saveState();
+    var map = app().map;
+    if (map.getLayer('nb-safety')) map.setLayoutProperty('nb-safety', 'visibility', 'none');   /* 예전 그림 레이어는 쓰지 않음 */
+    if (!on) { clearTimeout(sfTimer); sfSeq++; sfClear(); return Promise.resolve(); }
+    if (!sfHooked) { sfHooked = true; map.on('moveend', function () { if (state.safety) { clearTimeout(sfTimer); sfTimer = setTimeout(refreshSafety, 700); } }); }
     return styleReady().then(function () {
-      ensureSafetyLayer();
-      map.setLayoutProperty('nb-safety', 'visibility', 'visible');
-      if (map.getZoom() < SAFETY_MIN_ZOOM) app().toast('지도를 더 확대하면 치안정보가 보입니다');
+      refreshSafety();
+      if (!quiet && map.getZoom() < SAFETY_MIN_ZOOM) app().toast('지도를 더 확대하면 치안정보가 보입니다');
     });
   }
   function setSafetyOpacity(v) {
     safetyOpacity = v;
-    var map = app().map;
-    if (map.getLayer('nb-safety')) map.setPaintProperty('nb-safety', 'raster-opacity', v);
+    Object.keys(sfMarks).forEach(function (k) { sfMarks[k].getElement().style.opacity = v; });
   }
 
   /* ═════════════ 치안·안전정보 — 경찰청 범죄 발생 지역별 통계 (v1.9) ═════════════
@@ -893,8 +1026,8 @@
         (L.id === 'traffic' ? '<div class="nb-legend"><span class="tr-bar" style="background:' + TRAFFIC_COLORS[1] + '"></span>원활 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[2] + '"></span>서행 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[3] + '"></span>정체 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[0] + '"></span>정보 없음 · 흐린 색 = 15~60분 전 관측 · 길 한쪽 = 한 방향(오른쪽 통행) · 확대 ' + TRAFFIC_MIN_ZOOM + ' 이상 (시군도 ' + MINOR_MIN_ZOOM + ' 이상)</div>' : '') +
         (L.id === 'cctvVideo' ?'<div class="nb-legend"><span class="lg" style="background:#1c7ed6">▶</span>고속도로·국도 · 확대 ' + VCAM_MIN_ZOOM + ' 이상에서 표시</div>' : '') +
         (L.id === 'safety' ? '<div class="nb-legend sf-legend">' + [1, 2, 3, 4, 5].map(function (g) {
-            return '<span><img src="https://www.safemap.go.kr/images/icon_new/security_' + (g * 2) + '.svg" alt="">' + g + '등급</span>'; }).join('') +
-            '<br>경찰청 요청으로 건수 대신 등급(Jenks 자연 분류)으로 제공 · 확대 ' + SAFETY_MIN_ZOOM + ' 이상</div>' +
+            return '<span><i class="sf-dot" style="background:' + SF_CSS[g - 1] + '">🚨</i>' + g + '등급</span>'; }).join('') +
+            '<br>경찰청 요청으로 건수 대신 등급(Jenks 자연 분류)으로 제공 · 확대 ' + SAFETY_MIN_ZOOM + ' 이상 · 🚨를 누르면 등급과 가까운 경찰관서</div>' +
           '<label class="sf-op">투명도 <input type="range" id="nbSafetyOp" min="0" max="80" step="10" value="' + Math.round((1 - safetyOpacity) * 100) + '"> <span id="nbSafetyOpV">' + Math.round((1 - safetyOpacity) * 100) + '%</span></label>' +
           '<div class="row" style="margin:8px 0 0"><button class="btn" id="nbCrimeCenter">📊 지도 가운데 지역 범죄 통계 (시·군·구)</button></div>' : '') +
         '</div>' +
@@ -967,7 +1100,20 @@
     if (state.traffic) setTraffic(false);
     if (state.safety) setSafety(false);
     Object.keys(state).forEach(function (k) { state[k] = false; });
+    Object.keys(want).forEach(function (k) { want[k] = false; });
+    saveState();
   }
+  /* v6.4 앱을 열면 기억한 상태(없으면 기본값)로 켬 · 실패해도 저장값은 그대로(다음에 다시 시도) */
+  function restore() {
+    var A = app(); if (!A || !A.map) { setTimeout(restore, 400); return; }
+    var on = savedState() || NB_DEF, fns = { parking: setParking, cctvLoc: setCctv, traffic: setTraffic, cctvVideo: setVcam, safety: setSafety };
+    on.forEach(function (k) { want[k] = true; });
+    restoring = true;
+    var ps = on.filter(function (k) { return fns[k]; }).map(function (k) { return fns[k](true, true).catch(function () {}); });
+    Promise.all(ps).then(function () { restoring = false; }, function () { restoring = false; });
+    if (!savedState()) { restoring = false; saveState(); restoring = true; }
+  }
+  setTimeout(restore, 800);
   function anyOn() { return Object.keys(state).some(function (k) { return state[k]; }); }
 
   window.OdigoNearby = { render: render, allOff: allOff, anyOn: anyOn, layers: LAYERS, parkingNear: parkingNear, parkingNearMe: parkingNearMe, crimeSheet: crimeSheet,

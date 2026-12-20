@@ -26,7 +26,8 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v6.3';
+  var APP_VERSION = 'v6.4';
+  var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
   var KAKAO_JS_KEY = 'd714e9625ae9e816526288f6cde536a9';
@@ -2047,6 +2048,9 @@
   $('btnInfo').addEventListener('click', function () {
     var body = openSheet('ⓘ 어디고 정보',
       '<p><b>어디고 ' + APP_VERSION + '</b> · 위치 현장조사지원' + (db.profile ? ' · ' + esc(db.profile.nickname) + ' (' + esc(divOf(db.profile.division).name) + ')' : '') + '</p>' +
+      /* v6.4 어디고 QR·주소·복사·공유 */
+      '<div class="app-qr"><img src="img/odigo_qr.png" alt="어디고 QR코드" width="112" height="112"><div><b>어디고 주소</b><div class="app-url">' + ODIGO_HOME + '</div>' +
+      '<div class="row" style="margin:6px 0 0"><button class="btn sm" id="appCopy">📋 주소 복사</button><button class="btn sm primary" id="appShare">📤 공유</button></div></div></div>' +
       storeNotice() +
       '<div class="row"><button class="btn" id="goSet">⚙ 내 설정</button><button class="btn" id="goHome">나의 조사구 현황</button><button class="btn" id="goGift">🎁 답례품·수첩·달력</button></div>' +
       '<label class="fld">자료 파일 (암호화)</label>' +
@@ -2062,6 +2066,16 @@
       '<p class="muted">백업·공유 파일 암호는 만들 때 직접 정합니다(2번 입력). 받는 사람에게 암호는 파일과 따로 알려 주세요. 예전 파일(공통 암호 2026·v2.3 백업)도 불러올 수 있습니다.</p>' +
       '<p class="muted">배경지도 © VWorld(국토교통부) · 검색 © Kakao · 주변정보는 각 화면에 출처 표시</p>' +
       '<p class="muted">최초 빌드 2026.11.5 · by <b>Mr. Hyun</b> · <a href="https://ubaldos00-ship-it.github.io/" target="_blank" rel="noopener">텐두어 바로가기</a></p>');
+    function copyHome() {
+      var ok = function () { toast('어디고 주소를 복사했습니다'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ODIGO_HOME).then(ok, function () { prompt('주소를 길게 눌러 복사하세요', ODIGO_HOME); });
+      else prompt('주소를 길게 눌러 복사하세요', ODIGO_HOME);
+    }
+    body.querySelector('#appCopy').addEventListener('click', copyHome);
+    body.querySelector('#appShare').addEventListener('click', function () {
+      if (navigator.share) navigator.share({ title: '위치 현장조사지원 · 어디고', text: '조사 장소 찾기·저장·길 안내 — 어디고', url: ODIGO_HOME }).catch(function () {});
+      else copyHome();
+    });
     /* v5.0 저장소 상태: 방식·사용량·보호·마지막 백업 */
     var si = body.querySelector('#stInfo');
     if (si && OdigoStore.storageInfo) Promise.all([OdigoStore.storageInfo(), OdigoStore.backupInfo()]).then(function (r) {
