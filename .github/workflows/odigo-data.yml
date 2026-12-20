@@ -37,11 +37,14 @@ jobs:
           git config user.email "odigo-bot@users.noreply.github.com"
 
       - name: 주차장 받기
+        id: parking
+        continue-on-error: true   # 2026-12-20: 실패해도 단속카메라·CCTV는 계속 (지난 주차장 자료 유지)
         env:
           DATAGOKR_KEY: ${{ secrets.DATAGOKR_KEY }}
         run: python -u github/scripts/odigo_data.py . --only parking
 
       - name: 주차장 저장
+        if: steps.parking.outcome == 'success'
         run: |
           git add data/parking
           if git diff --cached --quiet; then echo "주차장 바뀐 자료 없음"; else
