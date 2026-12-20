@@ -1,4 +1,4 @@
-# 어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치
+# 어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치 · 무인 단속카메라(2026-12-20 추가)
 # 6개월에 한 번 (1월 1일·7월 1일 03:00 한국시간) GitHub이 직접 공공데이터 API를 받아 data/ 를 새로 만들고 저장합니다.
 # 저장소: ubaldos00-ship-it/odigo (사이트 https://ubaldos00-ship-it.github.io/odigo)
 # 인증키: 저장소 Settings → Secrets and variables → Actions → DATAGOKR_KEY
@@ -46,6 +46,21 @@ jobs:
           git add data/parking
           if git diff --cached --quiet; then echo "주차장 바뀐 자료 없음"; else
             git commit -m "어디고 주차장 자동 갱신 $(date -u +%Y-%m-%d)" && git push
+          fi
+
+      - name: 단속카메라 받기
+        id: cameras
+        continue-on-error: true   # 실패해도 지난 단속카메라 자료 유지
+        env:
+          DATAGOKR_KEY: ${{ secrets.DATAGOKR_KEY }}
+        run: python -u github/scripts/odigo_data.py . --only cameras
+
+      - name: 단속카메라 저장
+        if: steps.cameras.outcome == 'success'
+        run: |
+          git add data/cameras
+          if git diff --cached --quiet; then echo "단속카메라 바뀐 자료 없음"; else
+            git commit -m "어디고 단속카메라 자동 갱신 $(date -u +%Y-%m-%d)" && git pull --rebase && git push
           fi
 
       - name: CCTV 받기
