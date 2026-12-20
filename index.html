@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v6.1 (2026-12-20) 아이폰 사파리(홈 화면 앱 아님)에서만 1회 「7일 동안 안 열면 자료가 지워질 수 있음 · 홈 화면에 추가 · 백업」 안내 창 · 카카오톡 등 앱 안 브라우저로 열리면 위쪽에 「크롬으로 열기」(안드로이드 intent, 아이폰 googlechromes://) · 카톡이면 「사파리로 열기」 띠 (js/inapp.js, go.html에도) -->
+<!-- 어디고 odigo v6.2 (2026-12-20) 카톡 카드(내 위치+목적지): 항목 「📍 현위치 카카오맵」「🏁 목적지 카카오맵」은 카카오맵을 바로 열고, 버튼 「현위치 네이버지도」「목적지 네이버지도」는 네이버지도를 바로 엶(한 번 누르면 바로 지도) -->
+<!-- (이전) 어디고 odigo v6.1 (2026-12-20) 아이폰 사파리(홈 화면 앱 아님)에서만 1회 「7일 동안 안 열면 자료가 지워질 수 있음 · 홈 화면에 추가 · 백업」 안내 창 · 카카오톡 등 앱 안 브라우저로 열리면 위쪽에 「크롬으로 열기」(안드로이드 intent, 아이폰 googlechromes://) · 카톡이면 「사파리로 열기」 띠 (js/inapp.js, go.html에도) -->
 <!-- (이전) 어디고 odigo v6.0 (2026-12-19) 카톡 카드의 「현재 내 위치」·「조사 목적지」를 누르면 바로 카카오맵으로 가지 않고 지도 고르기 화면(「위치를 보려면 지도를 선택해 주세요」 + 카카오맵·네이버지도·T맵) -->
 <!-- (이전) 어디고 odigo v5.9 (2026-12-19) 문자·복사 문구의 지도 링크(go.html?위도,경도)를 누르면 자동으로 카카오맵에 넘기지 않고 카카오맵·네이버지도·T맵 버튼에서 고르게 함 · 길 안내 경로선을 더 굵게, 현재 위치 표시를 빨간 원 안 흰 화살표로 -->
 <!-- (이전) 어디고 odigo v5.8 (2026-12-19) 위치정보 창: 행정복지센터를 행정동 이름(예: 동천동 행정복지센터)으로 먼저 찾아 「관할」로 표시, 무인민원발급창구·별관 등은 뺌 · 출장 알림 문자·복사 문구의 지도 링크를 1개로(go.html?위도,경도 → 카카오맵 바로 열림, 뒤로 오면 네이버지도·T맵 버튼) -->
@@ -75,7 +76,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=6.1">
+<link rel="stylesheet" href="css/odigo.css?v=6.2">
 </head>
 <body>
 
@@ -166,15 +167,15 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=6.1"></script>
-<script src="js/store.js?v=6.1"></script>
-<script src="js/survey.js?v=6.1"></script>
-<script src="js/odigo.js?v=6.1"></script>
-<script src="js/layers.js?v=6.1"></script>
-<script src="js/safety.js?v=6.1"></script>
-<script src="js/files.js?v=6.1"></script>
-<script src="js/nav.js?v=6.1"></script>
-<script src="js/placeinfo.js?v=6.1"></script>
-<script src="js/inapp.js?v=6.1"></script>
+<script src="js/nearby.js?v=6.2"></script>
+<script src="js/store.js?v=6.2"></script>
+<script src="js/survey.js?v=6.2"></script>
+<script src="js/odigo.js?v=6.2"></script>
+<script src="js/layers.js?v=6.2"></script>
+<script src="js/safety.js?v=6.2"></script>
+<script src="js/files.js?v=6.2"></script>
+<script src="js/nav.js?v=6.2"></script>
+<script src="js/placeinfo.js?v=6.2"></script>
+<script src="js/inapp.js?v=6.2"></script>
 </body>
 </html>

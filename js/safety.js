@@ -195,12 +195,12 @@
           Kakao.Share.sendDefault({
             objectType: 'list', headerTitle: head.slice(0, 200), headerLink: goLink('c', t.name, t.lat, t.lng),
             contents: [
-              { title: '📍 현재 내 위치 (지도 선택)', description: meDesc, imageUrl: ICON, link: goLink('c', '내 위치 ' + hm(me.at), me.lat, me.lng) },
-              { title: '🏁 조사 목적지 · ' + clean(t.name) + ' (지도 선택)', description: t.addr || '', imageUrl: ICON, link: goLink('c', '조사 목적지 · ' + clean(t.name), t.lat, t.lng) }
+              { title: '📍 현위치 카카오맵', description: meDesc, imageUrl: ICON, link: goLink('k', '내 위치 ' + hm(me.at), me.lat, me.lng) }   /* v6.2 항목 = 카카오맵 바로, 버튼 = 네이버지도 바로 (카드당 버튼 2개 제한) */,
+              { title: '🏁 목적지 카카오맵 · ' + clean(t.name), description: t.addr || '', imageUrl: ICON, link: goLink('k', t.name, t.lat, t.lng) }
             ],
             buttons: [
-              { title: '내 위치 네이버', link: goLink('n', '내 위치 ' + hm(me.at), me.lat, me.lng) },
-              { title: '목적지 네이버', link: goLink('n', t.name, t.lat, t.lng) }
+              { title: '현위치 네이버지도', link: goLink('n', '내 위치 ' + hm(me.at), me.lat, me.lng) },
+              { title: '목적지 네이버지도', link: goLink('n', t.name, t.lat, t.lng) }
             ]
           });
         } else {
