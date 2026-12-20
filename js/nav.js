@@ -1,4 +1,5 @@
-/* 어디고 v6.5 (2026-12-20) 안내 중 경로 범위를 주변정보(교통상황)에 알려 줌 — OdigoNav.routeBox()
+/* 어디고 v6.6 (2026-12-21) 길 안내 중 경로 위 돌발상황(공사·사고·기상·재난)·주의운전구간을 지도에 표시하고 미리 음성으로 알림 (자료: nearby.js OdigoITS)
+   어디고 v6.5 (2026-12-20) 안내 중 경로 범위를 주변정보(교통상황)에 알려 줌 — OdigoNav.routeBox()
    어디고 v6.4 (2026-12-20) — 🏠 집·🏢 사무실 저장(누르면 현재 위치 → 바로 경로), 출발 순서 현재 위치·내 조사구·지도에서·검색 / 도착 순서 내 조사구·지도에서·검색,
    「경로 보기」 누르면 추천·고속도로 우선·최단거리·무료도로 4가지 거리·시간을 한 번에 계산(카카오면 4건 사용), 안내 막대 화살표·거리 크게
    어디고 v5.3 — 카카오모빌리티 자동차 길찾기(회전 제한·실시간 교통 반영) 연결. 중계 서버(KAKAO_RELAY)가 하루 9,500건까지만 받고,
@@ -240,7 +241,7 @@
     return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small></div>' +
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
       '<label class="chk-all"><input type="checkbox" id="nvVoice"' + (st.voice ? ' checked' : '') + '> 🔊 음성 안내</label>' +
-      '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·과속방지턱 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
+      '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·🚧 돌발상황 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
       '<details><summary class="muted">갈림길 ' + st.steps.length + '곳 보기</summary><div class="nv-steps">' + st.steps.map(function (s) { return '<div>' + s.icon + ' ' + esc(s.text) + ' <small class="muted">' + fmtD(s.distance) + '</small></div>'; }).join('') + '</div></details>' +
       '<div class="row"><button class="btn sm" data-ext="k">카카오맵으로</button><button class="btn sm" data-ext="n">네이버지도로</button><button class="btn sm" data-ext="t">T맵으로</button></div>';
   }
@@ -551,7 +552,18 @@
      경로에서 35m 안의 것만 표시, 앞쪽 카메라 300m(빠르면 600m)·방지턱 100m 앞에서 음성 */
   var HZ_KEY = 'odigo_navHz', CAM_BASE = (location.pathname.indexOf('/odigo') === 0 || location.hostname === 'localhost' && !/\/home\//.test(location.pathname) ? 'data/cameras/' : 'https://ubaldos00-ship-it.github.io/odigo/data/cameras/');
   st.hzOn = lsGet(HZ_KEY, '1') === '1'; st.hz = []; st.hzMk = [];
-  function hzText() { if (!st.hz.length) return st.route ? '(경로 위 자료 없음)' : ''; var c = st.hz.filter(function (h) { return h.k === 'cam'; }).length; return '(카메라 ' + c + ' · 방지턱 ' + (st.hz.length - c) + ')'; }
+  function hzText() {
+    if (!st.hz.length) return st.route ? '(경로 위 자료 없음)' : '';
+    function n(k) { return st.hz.filter(function (h) { return h.k === k; }).length; }
+    return '(카메라 ' + n('cam') + ' · 돌발 ' + n('ev') + ' · 주의구간 ' + n('ct') + (n('bump') ? ' · 방지턱 ' + n('bump') : '') + ')';
+  }
+  /* v6.6 돌발·주의구간 이름과 음성 */
+  function evName(h) { return h.k === 'ct' ? '주의운전구간' : /공사/.test(h.et) ? '공사 구간' : /사고/.test(h.et) ? '교통사고' : h.et === '기상' ? '기상 악화 구간' : h.et === '재난' ? '재난 통제 구간' : '돌발 상황'; }
+  function evSay(h) {
+    if (h.k === 'ct') return '주의운전구간입니다' + (h.msg ? '. ' + h.msg.slice(0, 40) : '');
+    return evName(h) + (h.blk && h.blk !== '0' ? ', ' + h.blk + (/차로/.test(h.blk) ? '' : ' 차로') + ' 통제' : '') + '가 있습니다';
+  }
+  function evIco(h) { return window.OdigoITS ? OdigoITS.ico(h) : '⚠️'; }
   function hzClear() { st.hzMk.forEach(function (m) { m.remove(); }); st.hzMk = []; st.hz = []; st.hzNext = ''; }
   function nearIdx(la, lo, c) { var best = 1e9, bi = -1; for (var i = 0; i < c.length - 1; i++) { var d = segD(la, lo, c[i], c[i + 1]); if (d < best) { best = d; bi = i; } } return [best, bi]; }
   function hzLoad(r) {
@@ -562,13 +574,16 @@
     var pubs = Object.keys(cells).slice(0, 12).map(function (k) {
       return fetch(CAM_BASE + k + '.json').then(function (x) { return x.ok ? x.json() : []; }).then(function (rows) { return (rows || []).map(function (q) { return { k: 'cam', lat: q[0], lng: q[1], lim: q[2] || 0, t: q[3] || '' }; }); }, function () { return []; });
     });
+    /* v6.6 경로 범위의 돌발·주의구간 (너무 긴 경로 1.5° 넘으면 건너뜀) */
+    if (window.OdigoITS && bb[2] - bb[0] <= 1.5 && bb[3] - bb[1] <= 1.5)
+      pubs.push(OdigoITS.incidents({ w: bb[1] - 0.01, e: bb[3] + 0.01, s: bb[0] - 0.01, n: bb[2] + 0.01 }, true).then(function (l) { return (l || []).map(function (x) { var y = {}; for (var k in x) y[k] = x[k]; return y; }); }, function () { return []; }));
     Promise.all(pubs).then(function (all) {
       if (st.route !== r) return;
       var out = [], seen = {};
       [].concat.apply([], all).forEach(function (h) {
         if (!isFinite(h.lat) || !isFinite(h.lng)) return;
         var key = h.k + h.lat.toFixed(4) + h.lng.toFixed(4); if (seen[key]) return;
-        var ni = nearIdx(h.lat, h.lng, c); if (ni[0] > 35) return;
+        var ni = nearIdx(h.lat, h.lng, c); if (ni[0] > (h.k === 'cam' ? 35 : 60)) return;
         seen[key] = 1; h.i = ni[1]; out.push(h);
       });
       st.hz = out.sort(function (a, b) { return a.i - b.i; }); hzDraw();
@@ -580,8 +595,9 @@
     if (!st.hzOn) return;
     st.hz.forEach(function (h) {
       var el = document.createElement('div'); el.className = 'nv-hzm ' + h.k;
-      el.innerHTML = h.k === 'cam' ? (h.t === 'l' ? '🚦' : '📷') + (h.lim ? '<b>' + h.lim + '</b>' : '') : '⚠︎';
-      el.title = h.k === 'cam' ? camName(h) + (h.lim ? ' ' + h.lim + 'km/h' : '') : '과속방지턱';
+      el.innerHTML = h.k === 'cam' ? (h.t === 'l' ? '🚦' : '📷') + (h.lim ? '<b>' + h.lim + '</b>' : '') : h.k === 'ev' || h.k === 'ct' ? evIco(h) : '⚠︎';
+      el.title = h.k === 'cam' ? camName(h) + (h.lim ? ' ' + h.lim + 'km/h' : '') : h.k === 'ev' || h.k === 'ct' ? evName(h) + (h.msg ? ' · ' + h.msg : '') : '과속방지턱';
+      if (h.k === 'ev' || h.k === 'ct') { el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer'; el.addEventListener('click', function () { A().toast(evIco(h) + ' ' + evName(h) + (h.road ? ' · ' + h.road : '') + (h.msg ? ' · ' + h.msg : '')); }); }
       st.hzMk.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([h.lng, h.lat]).addTo(A().map));
     });
   }
@@ -592,8 +608,14 @@
     if (!st.hzOn || !st.hz.length) return;
     for (var j = 0; j < st.hz.length; j++) {
       var h = st.hz[j]; if (h.i < st.ci - 1) continue;
-      var d = Math.max(0, st.cum[Math.min(h.i + 1, st.cum.length - 1)] - st.pg), lim = h.k === 'cam' ? (spd > 22 ? 600 : 300) : 100;
+      var isEv = h.k === 'ev' || h.k === 'ct';
+      var d = Math.max(0, st.cum[Math.min(h.i + 1, st.cum.length - 1)] - st.pg), lim = isEv ? (spd > 22 ? 1000 : 500) : h.k === 'cam' ? (spd > 22 ? 600 : 300) : 100;
       if (d > 1500) break;
+      if (isEv) {
+        if (d < 1500 && !st.hzNext) st.hzNext = evIco(h) + ' ' + fmtD(d);
+        if (d <= lim && !h.said) { h.said = 1; say(sayDist(d) + ' 앞, ' + evSay(h)); }
+        continue;
+      }
       if (h.k === 'cam' && d < 1000 && !st.hzNext) st.hzNext = (h.t === 'l' ? '🚦 ' : '📷 ') + fmtD(d) + (h.lim ? ' · ' + h.lim + 'km' : '');
       if (d <= lim && !h.said) { h.said = 1; say(h.k === 'cam' ? sayDist(d) + ' 앞, ' + camName(h) + (h.lim ? ', 제한 속도 ' + h.lim + '킬로미터' : '') + ' 입니다' : '과속방지턱이 있습니다'); }
     }

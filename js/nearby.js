@@ -11,7 +11,10 @@
    · v2.4: 치안 지도를 레이어 패널(layers.js)의 브이월드 중첩(경계·지적 등)보다 아래에 놓음
    · 연결 전 항목은 스위치 잠금·「준비 중」 — 임의 자료를 실제처럼 그리지 않는다.
    · 이 모듈이 실패해도 장소 저장·방문 기록(odigo.js)은 계속 동작하도록 분리. */
-/* 어디고 v6.5 (2026-12-20) 교통상황 호출 더 줄임: 자동 갱신 2분→10분, 최소 간격 30초→2분, 길 안내 중에는 경로 전체 범위를 한 번에 받아 둠
+/* 어디고 v6.6 (2026-12-21) 돌발상황·주의운전구간(ITS eventInfo·posIncidentInfo) 추가 — 주변정보 「돌발상황·주의구간」, 길 안내 중 경로 위 알림(nav.js)
+   · ITS 호출은 itsUrl() 한 곳에서 만듦. ITS_VIA_RELAY=true 로 바꾸면 AWS 중계 서버(/its/…)로 부름(키를 화면에서 뺌).
+     2026-12-21 AWS에서 ITS 서버 접속이 시간 초과 → 지금은 false(직접 호출)
+   어디고 v6.5 (2026-12-20) 교통상황 호출 더 줄임: 자동 갱신 2분→10분, 최소 간격 30초→2분, 길 안내 중에는 경로 전체 범위를 한 번에 받아 둠
    어디고 v6.4 (2026-12-20)
    · 교통상황·교통 CCTV API 아끼기: 지도를 움직일 때마다(안내 중엔 거의 1초마다) 부르던 것을 고침
      - 교통상황: 화면보다 넓은 범위(사방 50%)를 한 번 받아 두고, 그 안에서 움직이면 2분까지 다시 부르지 않음 · 최소 30초 간격
@@ -40,6 +43,10 @@
       provider: '국가교통정보센터(ITS) · 고속도로·국도 CCTV',
       basis: '실시간 · 재생을 누를 때만 영상을 불러옵니다', status: 'live',
       note: '점검·장애로 영상이 나오지 않을 수 있으며, 목적지 전체를 비추지 않습니다.' },
+    { id: 'incident', ico: '🚧', color: '#e8590c', name: '돌발상황·주의구간', stage: '2차',
+      provider: '국가교통정보센터(ITS) · 돌발상황정보 + 주의운전구간 정보(고속도로)',
+      basis: '실시간 · 켜져 있을 때 10분마다 갱신 · 길 안내 중에는 경로 위 돌발을 미리 알림', status: 'live',
+      note: '공사·사고·기상·재난 등 도로 관리기관이 올린 정보입니다. 늦게 올라오거나 끝난 뒤에도 남아 있을 수 있습니다.' },
     { id: 'safety', ico: '🚨', color: '#7048e8', name: '치안·안전정보', stage: '3차',
       provider: '생활안전지도(행정안전부) · 경찰청 치안사고통계(전체)',
       basis: '최근 3년 9대 범죄 발생을 경찰서·지구대·파출소별 5등급으로 표시 · 갱신 1년', status: 'live',
@@ -443,7 +450,7 @@
   function itsJson(r) {
     return r.json().catch(function () { return null; }).then(function (j) {
       var code = j && j.header && String(j.header.resultCode);
-      if (code === '4001') { var e = new Error('quota'); e.quota = true; throw e; }
+      if (code === '4001' || r.status === 429) { var e = new Error('quota'); e.quota = true; throw e; }   /* 429 = 중계 서버 월 한도 */
       if (!r.ok || !j) throw new Error('http');
       return j;
     });
@@ -587,8 +594,8 @@
     /* v6.5 길 안내 중: 경로 전체 범위(+약 1km)를 한 번에 받아 둠 → 차가 움직여도 범위를 벗어나지 않음. 너무 긴 경로(1.5° 넘음)는 화면 기준 */
     var rb = window.OdigoNav && OdigoNav.routeBox && OdigoNav.routeBox();
     if (rb && rb.e - rb.w <= 1.5 && rb.n - rb.s <= 1.5) box = { w: Math.min(rb.w, b.getWest()) - 0.01, e: Math.max(rb.e, b.getEast()) + 0.01, s: Math.min(rb.s, b.getSouth()) - 0.01, n: Math.max(rb.n, b.getNorth()) + 0.01, at: now };
-    var u = 'https://openapi.its.go.kr:9443/trafficInfo?apiKey=' + encodeURIComponent(ITS_KEY) + '&type=all&minX=' + box.w.toFixed(5) + '&maxX=' + box.e.toFixed(5) +
-      '&minY=' + box.s.toFixed(5) + '&maxY=' + box.n.toFixed(5) + '&getType=json';
+    var q = itsBoxQ(box); q.type = 'all';
+    var u = itsUrl('trafficInfo', q);
     var sp = fetch(u, { signal: sig }).then(itsJson).then(function (j) {
       trafficBox = box;
       var items = ((j.body || (j.response && j.response.body) || {}).items) || [];
@@ -639,7 +646,15 @@
      · 창을 닫거나 레이어를 끄면 재생·통신 중단
      · ※ ITS 키는 도메인 제한이 없어 화면에 노출됨 — 추후 중계 서버로 옮길 예정(사용자 결정 2026-11-06) */
   var ITS_KEY = '94125f6fec5e421f9e74a6fe697afdb1';
-  var ITS_CCTV = 'https://openapi.its.go.kr:9443/cctvInfo';
+  var ITS_VIA_RELAY = false;   /* v6.6 AWS 중계가 ITS에 닿으면 true 로 바꾸고 위 ITS_KEY 를 지움 */
+  var ITS_RELAY = 'https://zx2y566rc3m73wmtfmvsqmrjdi0mpbyx.lambda-url.ap-northeast-2.on.aws/its';
+  var ITS_RELAY_PATH = { trafficInfo: 'traffic', cctvInfo: 'cctv', eventInfo: 'event', posIncidentInfo: 'caution' };
+  function itsUrl(path, q) {
+    var qs = Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&');
+    return ITS_VIA_RELAY ? ITS_RELAY + '/' + ITS_RELAY_PATH[path] + '?' + qs
+      : 'https://openapi.its.go.kr:9443/' + path + '?apiKey=' + encodeURIComponent(ITS_KEY) + '&' + qs + '&getType=json';
+  }
+  function itsBoxQ(b) { return { minX: b.w.toFixed(5), maxX: b.e.toFixed(5), minY: b.s.toFixed(5), maxY: b.n.toFixed(5) }; }
   var VCAM_MIN_ZOOM = 9;
   /* v6.4 받아 둔 범위 목록 [{w,s,e,n,at}] + 위치를 이 기기에 12시간 보관 → 같은 곳은 다시 부르지 않음 */
   var VCAM_KEY = 'odigo_vcamCache', VCAM_TTL = 12 * 3600e3, vcamBoxes = [];
@@ -647,8 +662,8 @@
   var hlsP = null, player = null;
 
   function itsCctv(type, s, w, n, e, signal) {
-    var u = ITS_CCTV + '?apiKey=' + encodeURIComponent(ITS_KEY) + '&type=' + type + '&cctvType=1&minX=' + w.toFixed(5) + '&maxX=' + e.toFixed(5) +
-      '&minY=' + s.toFixed(5) + '&maxY=' + n.toFixed(5) + '&getType=json';
+    var q = itsBoxQ({ w: w, e: e, s: s, n: n }); q.type = type; q.cctvType = '1';
+    var u = itsUrl('cctvInfo', q);
     return fetch(u, { signal: signal }).then(itsJson).then(function (j) {
       var d = (j.response && j.response.data) || j.data || [];
       if (!Array.isArray(d)) d = [d];
@@ -1013,6 +1028,97 @@
     crimeSheet(c.lat, c.lng, '지도 가운데 위치', '');
   }
 
+  /* ═════════════ 돌발상황·주의운전구간 — 국가교통정보센터 ITS (v6.6) ═════════════
+     · eventInfo(공사·사고·기상·재난…) + posIncidentInfo(고속도로 주의운전구간: 졸음쉼터·갓길차로·터널 역광 등)
+     · 교통상황과 같은 절약 규칙: 받아 둔 범위 안 + 10분 안이면 다시 부르지 않음, 최소 2분 간격
+     · 길 안내(nav.js)도 OdigoITS.incidents(경로 범위)로 같은 캐시를 씀 */
+  var INC_MIN_ZOOM = 9, INC_TTL = 600000, INC_MIN_GAP = 120000;
+  var inc = { box: null, at: 0, tryAt: 0, list: [], p: null }, incMk = [], incPopup = null, incTimer = null, incTick = null, incHint = false, incMoveBound = false;
+  var EV_ICO = { '공사': '🚧', '교통사고': '💥', '사고': '💥', '기상': '🌧️', '재난': '⛔', '기타돌발': '⚠️', '기타': '⚠️' };
+  function incIco(x) { return x.k === 'ct' ? '⚠️' : EV_ICO[x.et] || (/공사/.test(x.et) ? '🚧' : /사고/.test(x.et) ? '💥' : /기상|강설|결빙|안개/.test(x.et + x.dt) ? '🌧️' : /재난|통제/.test(x.et + x.dt) ? '⛔' : '⚠️'); }
+  function itsItems(j) {
+    var b = j.body || (j.response && (j.response.body || j.response)) || {};
+    var it = b.items || b.data || j.items || j.data || [];
+    if (it && !Array.isArray(it) && it.item) it = it.item;
+    return Array.isArray(it) ? it : it ? [it] : [];
+  }
+  function ymdText(s) { s = String(s || ''); return s.length >= 12 ? (+s.slice(4, 6)) + '/' + (+s.slice(6, 8)) + ' ' + s.slice(8, 10) + ':' + s.slice(10, 12) : ''; }
+  function inBox(o, b) { return o.w >= b.w && o.e <= b.e && o.s >= b.s && o.n <= b.n; }
+  /* box 범위의 돌발·주의구간 목록. 받아 둔 범위 안이고 10분 안이면 캐시, 2분 안 재시도는 캐시(없으면 빈 목록) */
+  function itsIncidents(box, force) {   /* force = 길 안내 시작·재탐색(드묾) → 최소 간격 무시, 30초 간격만 */
+    var now = Date.now();
+    if (inc.box && inBox(box, inc.box) && now - inc.at < INC_TTL) return Promise.resolve(inc.list);
+    if (inc.p) return inc.p;
+    if (now - inc.tryAt < (force ? 30000 : INC_MIN_GAP)) return Promise.resolve(inc.list);
+    inc.tryAt = now;
+    var q = itsBoxQ(box), qe = itsBoxQ(box); qe.type = 'all'; qe.eventType = 'all';
+    function bad(e) { if (e && e.quota) itsQuotaToast(); return null; }
+    var ev = fetch(itsUrl('eventInfo', qe)).then(itsJson).then(function (j) {
+      return itsItems(j).map(function (x) { return { k: 'ev', lat: +x.coordY, lng: +x.coordX, et: String(x.eventType || ''), dt: String(x.eventDetailType || ''), msg: String(x.message || ''), road: String(x.roadName || ''), no: String(x.roadNo || ''), blk: String(x.lanesBlocked || ''), bt: String(x.lanesBlockType || ''), st: x.startDate, en: x.endDate }; });
+    }).catch(bad);
+    var ct = fetch(itsUrl('posIncidentInfo', q)).then(itsJson).then(function (j) {
+      return itsItems(j).map(function (x) { return { k: 'ct', lat: +x.startY, lng: +x.startX, et: '주의운전구간', dt: String(x.outbrkType || ''), msg: String(x.message || ''), road: String(x.routeName || ''), id: String(x.occrrncId || '') }; });
+    }).catch(bad);
+    inc.p = Promise.all([ev, ct]).then(function (r) {
+      inc.p = null;
+      if (r[0] === null && r[1] === null) return inc.list;
+      var seen = {}, out = [];
+      [].concat(r[0] || [], r[1] || []).forEach(function (x) {
+        if (!isFinite(x.lat) || !isFinite(x.lng) || !x.lat || !x.lng) return;
+        var k = x.k + (x.id || x.et + x.msg) + x.lat.toFixed(4) + x.lng.toFixed(4); if (seen[k]) return;
+        seen[k] = 1; out.push(x);
+      });
+      if (r[0] !== null && r[1] !== null) { inc.box = box; inc.at = Date.now(); }
+      inc.list = out; return out;
+    });
+    return inc.p;
+  }
+  function incClear() { incMk.forEach(function (m) { m.remove(); }); incMk = []; }
+  function incPaint() {
+    incClear();
+    if (!state.incident) return;
+    var map = app().map, b = map.getBounds();
+    inc.list.filter(function (x) { return x.lng >= b.getWest() && x.lng <= b.getEast() && x.lat >= b.getSouth() && x.lat <= b.getNorth(); }).slice(0, 300).forEach(function (x) {
+      var el = document.createElement('div'); el.className = 'inc-mk' + (x.k === 'ct' ? ' ct' : ''); el.textContent = incIco(x);
+      el.title = (x.k === 'ct' ? '주의운전구간' : x.et) + (x.msg ? ' · ' + x.msg : '');
+      el.addEventListener('click', function (e) { e.stopPropagation(); showIncPopup(x); });
+      incMk.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([x.lng, x.lat]).addTo(map));
+    });
+  }
+  function showIncPopup(x) {
+    var map = app().map; if (incPopup) incPopup.remove();
+    var rows = [['도로', (x.road || '') + (x.no && x.road.indexOf(x.no) < 0 ? ' (' + x.no + ')' : '')], ['내용', x.msg], ['구분', x.dt && x.dt !== x.et ? x.dt : ''],
+      ['통제', x.blk ? x.blk + (x.bt ? ' · ' + x.bt : '') : x.bt], ['발생', ymdText(x.st)], ['종료 예정', ymdText(x.en)]].filter(function (r) { return r[1]; });
+    var wrap = document.createElement('div'); wrap.className = 'pub-pop';
+    wrap.innerHTML = '<div class="pub-tag">공공데이터 · ' + (x.k === 'ct' ? '주의운전구간' : '돌발상황') + '</div><b style="display:block">' + incIco(x) + ' ' + esc(x.k === 'ct' ? '주의운전구간' : x.et || '돌발상황') + '</b>' +
+      '<table class="kv">' + rows.map(function (r) { return '<tr><th>' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+      '<div class="src" style="margin-top:6px">국가교통정보센터(ITS) · 실제 현장과 다를 수 있습니다</div>';
+    incPopup = new maplibregl.Popup({ closeButton: true, maxWidth: '300px', offset: 14 }).setLngLat([x.lng, x.lat]).setDOMContent(wrap).addTo(map);
+  }
+  function refreshIncident() {
+    if (!state.incident) return;
+    var map = app().map;
+    if (map.getZoom() < INC_MIN_ZOOM) { incClear(); if (!incHint) { incHint = true; app().toast('지도를 더 확대하면 돌발상황이 보입니다'); } return; }
+    var b = map.getBounds(), pw = Math.min(0.5, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.5, (b.getNorth() - b.getSouth()) * 0.5);
+    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph };
+    var rb = window.OdigoNav && OdigoNav.routeBox && OdigoNav.routeBox();
+    if (rb && rb.e - rb.w <= 1.5 && rb.n - rb.s <= 1.5) box = { w: Math.min(rb.w, box.w) - 0.01, e: Math.max(rb.e, box.e) + 0.01, s: Math.min(rb.s, box.s) - 0.01, n: Math.max(rb.n, box.n) + 0.01 };
+    incPaint();
+    itsIncidents(box).then(incPaint);
+  }
+  function setIncident(on, quiet) {
+    state.incident = on; want.incident = on; saveState();
+    clearInterval(incTick);
+    if (!on) { incClear(); if (incPopup) incPopup.remove(); return Promise.resolve(); }
+    var map = app().map;
+    if (!incMoveBound) { incMoveBound = true; map.on('moveend', function () { if (state.incident) { clearTimeout(incTimer); incTimer = setTimeout(refreshIncident, 700); } }); }
+    incHint = !!quiet;
+    incTick = setInterval(refreshIncident, INC_TTL + 2000);
+    refreshIncident();
+    return Promise.resolve();
+  }
+  window.OdigoITS = { incidents: itsIncidents, ico: incIco };
+
   /* ═════════════ 패널 ═════════════ */
   function render(body) {
     /* v4.0: 맨 위 작은 버튼 — 기본값(주차장·치안·교통 CCTV) · 전체 켜기 · 전체 끄기 */
@@ -1028,6 +1134,7 @@
           '<div class="row" style="margin:8px 0 0"><button class="btn" id="nbParkMe">🧭 내 주변 주차장</button></div>' : '') +
         (L.id === 'cctvLoc' ? '<div class="nb-legend"><span class="lg" style="background:#495057">◉</span>설치 위치 · 확대 ' + CCTV_MIN_ZOOM + ' 이상에서 표시 · 영상 없음</div>' : '') +
         (L.id === 'traffic' ? '<div class="nb-legend"><span class="tr-bar" style="background:' + TRAFFIC_COLORS[1] + '"></span>원활 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[2] + '"></span>서행 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[3] + '"></span>정체 <span class="tr-bar" style="background:' + TRAFFIC_COLORS[0] + '"></span>정보 없음 · 흐린 색 = 15~60분 전 관측 · 길 한쪽 = 한 방향(오른쪽 통행) · 확대 ' + TRAFFIC_MIN_ZOOM + ' 이상 (시군도 ' + MINOR_MIN_ZOOM + ' 이상)</div>' : '') +
+        (L.id === 'incident' ? '<div class="nb-legend">🚧 공사 · 💥 사고 · 🌧️ 기상 · ⛔ 재난·통제 · ⚠️ 기타·주의운전구간 · 확대 ' + INC_MIN_ZOOM + ' 이상에서 표시</div>' : '') +
         (L.id === 'cctvVideo' ?'<div class="nb-legend"><span class="lg" style="background:#1c7ed6">▶</span>고속도로·국도 · 확대 ' + VCAM_MIN_ZOOM + ' 이상에서 표시</div>' : '') +
         (L.id === 'safety' ? '<div class="nb-legend sf-legend">' + [1, 2, 3, 4, 5].map(function (g) {
             return '<span><i class="sf-dot" style="background:' + SF_CSS[g - 1] + '">🚨</i>' + g + '등급</span>'; }).join('') +
@@ -1069,6 +1176,10 @@
           setVcam(inp.checked).then(function () {
             if (inp.checked) app().toast(app().map.getZoom() < VCAM_MIN_ZOOM ? '교통 CCTV를 켰습니다 · 지도를 확대하면 보입니다' : '교통 CCTV를 켰습니다');
           }).catch(function () { inp.checked = false; });
+        } else if (id === 'incident') {
+          setIncident(inp.checked).then(function () {
+            if (inp.checked) app().toast(app().map.getZoom() < INC_MIN_ZOOM ? '돌발상황을 켰습니다 · 지도를 확대하면 보입니다' : '돌발상황을 켰습니다');
+          }).catch(function () { inp.checked = false; });
         } else if (id === 'cctvLoc') {
           setCctv(inp.checked).then(function () {
             if (inp.checked) app().toast(app().map.getZoom() < CCTV_MIN_ZOOM ? 'CCTV 위치를 켰습니다 · 지도를 더 확대하면 보입니다' : 'CCTV 위치를 켰습니다');
@@ -1102,6 +1213,7 @@
     if (state.cctvLoc) setCctv(false);
     if (state.cctvVideo) setVcam(false);
     if (state.traffic) setTraffic(false);
+    if (state.incident) setIncident(false);
     if (state.safety) setSafety(false);
     Object.keys(state).forEach(function (k) { state[k] = false; });
     Object.keys(want).forEach(function (k) { want[k] = false; });
@@ -1110,7 +1222,7 @@
   /* v6.4 앱을 열면 기억한 상태(없으면 기본값)로 켬 · 실패해도 저장값은 그대로(다음에 다시 시도) */
   function restore() {
     var A = app(); if (!A || !A.map) { setTimeout(restore, 400); return; }
-    var on = savedState() || NB_DEF, fns = { parking: setParking, cctvLoc: setCctv, traffic: setTraffic, cctvVideo: setVcam, safety: setSafety };
+    var on = savedState() || NB_DEF, fns = { parking: setParking, cctvLoc: setCctv, traffic: setTraffic, cctvVideo: setVcam, safety: setSafety, incident: setIncident };
     on.forEach(function (k) { want[k] = true; });
     restoring = true;
     var ps = on.filter(function (k) { return fns[k]; }).map(function (k) { return fns[k](true, true).catch(function () {}); });

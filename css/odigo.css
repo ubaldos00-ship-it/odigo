@@ -826,3 +826,9 @@ body.nav-mode .osm-bar { display: none; }
 .app-qr img { flex: none; width: 112px; height: 112px; border-radius: 8px; background: #fff; }
 .app-qr > div { min-width: 0; }
 .app-url { font-size: 13px; color: #d9480f; word-break: break-all; margin-top: 2px; }
+
+/* ───── v6.6 돌발상황·주의운전구간 (주변정보 마커 · 길 안내 경로 위 표시) ───── */
+.inc-mk { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 2.5px solid #e8590c; display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; box-shadow: 0 1px 5px rgba(0,0,0,.4); cursor: pointer; }
+.inc-mk.ct { border-color: #f59f00; }
+.nv-hzm.ev { border-color: #e8590c; font-size: 15px; padding: 1px 4px; }
+.nv-hzm.ct { border-color: #f59f00; font-size: 15px; padding: 1px 4px; }
