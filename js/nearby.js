@@ -11,7 +11,8 @@
    · v2.4: 치안 지도를 레이어 패널(layers.js)의 브이월드 중첩(경계·지적 등)보다 아래에 놓음
    · 연결 전 항목은 스위치 잠금·「준비 중」 — 임의 자료를 실제처럼 그리지 않는다.
    · 이 모듈이 실패해도 장소 저장·방문 기록(odigo.js)은 계속 동작하도록 분리. */
-/* 어디고 v6.4 (2026-12-20)
+/* 어디고 v6.5 (2026-12-20) 교통상황 호출 더 줄임: 자동 갱신 2분→10분, 최소 간격 30초→2분, 길 안내 중에는 경로 전체 범위를 한 번에 받아 둠
+   어디고 v6.4 (2026-12-20)
    · 교통상황·교통 CCTV API 아끼기: 지도를 움직일 때마다(안내 중엔 거의 1초마다) 부르던 것을 고침
      - 교통상황: 화면보다 넓은 범위(사방 50%)를 한 번 받아 두고, 그 안에서 움직이면 2분까지 다시 부르지 않음 · 최소 30초 간격
      - 교통 CCTV 위치: 받아 둔 범위 안이면 다시 부르지 않음, 이 기기에 12시간 보관
@@ -33,7 +34,7 @@
       note: '설치 위치 안내만 합니다. 작동 여부·촬영 범위는 알 수 없습니다.' },
     { id: 'traffic', ico: '≋', color: '#2f9e44', name: '교통상황', stage: '2차',
       provider: '국가교통정보센터(ITS) · 교통소통정보 + 표준노드링크',
-      basis: '실시간 · 켜져 있을 때 2분마다 갱신 · 15분 지난 관측은 정보 없음', status: 'live',
+      basis: '실시간 · 켜져 있을 때 10분마다 갱신 · 15분 지난 관측은 정보 없음', status: 'live',
       note: '상태는 국가교통정보센터 지도와 같은 제한속도 대비 기준: 원활 80% 이상 · 서행 40~80% · 정체 40% 미만. 경로 계산은 하지 않습니다.' },
     { id: 'cctvVideo', ico: '▶', color: '#1c7ed6', name: '교통 CCTV 영상', stage: '2차',
       provider: '국가교통정보센터(ITS) · 고속도로·국도 CCTV',
@@ -452,11 +453,11 @@
     itsQuotaAt = Date.now();
     app().toast('국가교통정보센터 이번 달 호출 한도가 다 차서 교통상황·교통 CCTV를 잠시 쓸 수 없습니다 · ' + itsResumeText() + ' 다시 열립니다(한도를 늘리면 바로 재개)');
   }
-  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 120000, STALE_MIN = 15, OLD_MIN = 60;
+  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 600000,   /* v6.5 2분 → 10분 */ STALE_MIN = 15, OLD_MIN = 60;
   var TRAFFIC_COLORS = { 1: '#2b9a3e', 2: '#f2b705', 3: '#d9230f', 0: '#adb5bd' };   /* ITS 지도와 비슷한 초록·노랑·빨강 */
   var TRAFFIC_LABEL = { 1: '원활', 2: '서행', 3: '정체', 0: '정보 없음' };
   var linkMeta = null, linkMetaP = null, linkCells = {}, links = {};   /* links[linkId] = {name, rank, coords} */
-  var trafficBox = null, trafficTry = 0, TRAFFIC_MIN_GAP = 30000;   /* v6.4 받아 둔 범위 {w,s,e,n,at} */
+  var trafficBox = null, trafficTry = 0, TRAFFIC_MIN_GAP = 120000;   /* v6.5 30초 → 2분 */   /* v6.4 받아 둔 범위 {w,s,e,n,at} */
   var speeds = {}, trafficObservedAt = '', trafficLayersAdded = false, trafficTimer = null, trafficInterval = null, trafficAbort = null, trafficPopup = null, trafficHintShown = false;
 
   function loadLinkMeta() {
@@ -583,6 +584,9 @@
     var sig = trafficAbort.signal;
     var pw = Math.min(0.5, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.5, (b.getNorth() - b.getSouth()) * 0.5);
     var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, at: now };
+    /* v6.5 길 안내 중: 경로 전체 범위(+약 1km)를 한 번에 받아 둠 → 차가 움직여도 범위를 벗어나지 않음. 너무 긴 경로(1.5° 넘음)는 화면 기준 */
+    var rb = window.OdigoNav && OdigoNav.routeBox && OdigoNav.routeBox();
+    if (rb && rb.e - rb.w <= 1.5 && rb.n - rb.s <= 1.5) box = { w: Math.min(rb.w, b.getWest()) - 0.01, e: Math.max(rb.e, b.getEast()) + 0.01, s: Math.min(rb.s, b.getSouth()) - 0.01, n: Math.max(rb.n, b.getNorth()) + 0.01, at: now };
     var u = 'https://openapi.its.go.kr:9443/trafficInfo?apiKey=' + encodeURIComponent(ITS_KEY) + '&type=all&minX=' + box.w.toFixed(5) + '&maxX=' + box.e.toFixed(5) +
       '&minY=' + box.s.toFixed(5) + '&maxY=' + box.n.toFixed(5) + '&getType=json';
     var sp = fetch(u, { signal: sig }).then(itsJson).then(function (j) {

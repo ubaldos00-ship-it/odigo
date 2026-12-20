@@ -1,4 +1,5 @@
-/* 어디고 v6.4 (2026-12-20) — 🏠 집·🏢 사무실 저장(누르면 현재 위치 → 바로 경로), 출발 순서 현재 위치·내 조사구·지도에서·검색 / 도착 순서 내 조사구·지도에서·검색,
+/* 어디고 v6.5 (2026-12-20) 안내 중 경로 범위를 주변정보(교통상황)에 알려 줌 — OdigoNav.routeBox()
+   어디고 v6.4 (2026-12-20) — 🏠 집·🏢 사무실 저장(누르면 현재 위치 → 바로 경로), 출발 순서 현재 위치·내 조사구·지도에서·검색 / 도착 순서 내 조사구·지도에서·검색,
    「경로 보기」 누르면 추천·고속도로 우선·최단거리·무료도로 4가지 거리·시간을 한 번에 계산(카카오면 4건 사용), 안내 막대 화살표·거리 크게
    어디고 v5.3 — 카카오모빌리티 자동차 길찾기(회전 제한·실시간 교통 반영) 연결. 중계 서버(KAKAO_RELAY)가 하루 9,500건까지만 받고,
    실패·한도 초과·주소 미설정이면 예전처럼 무료 경로(Valhalla → OSRM)로 계산
@@ -615,5 +616,12 @@
   }
   hookMap();
 
-  window.OdigoNav = { open: open };
+  /* v6.5 안내 중인 경로의 범위 {w,s,e,n} (안내 중이 아니면 null) */
+  function routeBox() {
+    if (!st.guiding || !st.route) return null;
+    var b = { w: 180, s: 90, e: -180, n: -90 };
+    st.route.coords.forEach(function (c) { b.w = Math.min(b.w, c[0]); b.e = Math.max(b.e, c[0]); b.s = Math.min(b.s, c[1]); b.n = Math.max(b.n, c[1]); });
+    return b;
+  }
+  window.OdigoNav = { open: open, routeBox: routeBox };
 })();
