@@ -916,6 +916,9 @@
       '<div class="sf-off muted">가까운 경찰관서 찾는 중…</div>' +
       '<p class="crime-note" style="margin:4px 0 6px">최근 3년 9대 범죄 발생을 경찰서·지구대·파출소 관할별로 나눈 등급입니다. 표시 위치는 경찰관서이며, 지금의 위험도가 아닙니다.</p>' +
       '<div class="row" style="margin:0"><button class="btn sm" data-c>📊 범죄 통계</button><button class="btn sm" data-i>ⓘ 위치정보</button></div>' +
+      /* v6.7 성범죄자 거주지: 법(청소년성보호법 제55조)상 공개 정보를 옮겨 실을 수 없어 공식 사이트로만 연결 (본인인증 필요) */
+      '<a class="btn sm" style="display:inline-block;margin-top:6px;text-decoration:none" href="https://www.sexoffender.go.kr/" target="_blank" rel="noopener">👁 성범죄자 알림e에서 이 주변 확인 ↗</a>' +
+      '<div class="muted" style="font-size:11.5px;margin-top:3px">여성가족부 공식 사이트 · 본인인증 뒤 주소로 검색 · 법에 따라 어디고 지도에는 표시하지 않습니다</div>' +
       '<div class="src" style="margin-top:6px">생활안전지도(행정안전부)·경찰청 · 경찰관서 이름: 카카오</div>';
     wrap.querySelector('[data-c]').addEventListener('click', function () { crimeSheet(p.lat, p.lng, '이 경찰관서 주변', ''); });
     wrap.querySelector('[data-i]').addEventListener('click', function () { if (window.OdigoPlaceInfo) OdigoPlaceInfo.open({ name: wrap.getAttribute('data-name') || '', lat: p.lat, lng: p.lng }); });

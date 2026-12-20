@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v6.6';
+  var APP_VERSION = 'v6.7';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -737,7 +737,7 @@
       }).join('') + '</div>';
     var un = unassigned().length;
     if (un) html += '<button class="home-un" data-un="1"><span>미분류 (v2.3에서 옮겨 온 장소 등)</span><b>' + un + '건 ›</b></button>';
-    html += '<div class="row"><button class="btn" id="hmMap" style="flex:1">지도에서 보기</button><button class="btn" id="hmGift">🎁 답례품</button><button class="btn" id="hmSet">⚙ 내 설정</button></div>' +
+    html += '<div class="row"><button class="btn" id="hmMap" style="flex:1">지도에서 보기</button><button class="btn" id="hmGift">🎁 답례품 <i class="beta-t">beta</i></button><button class="btn" id="hmSet">⚙ 내 설정</button></div>' +
       '<div class="row home-divs">' + DIVISIONS.filter(function (x) { return x.id !== d.id; }).map(function (x) {
         return '<button class="btn sm" data-div="' + x.id + '">' + esc(x.name) + ' ' + countBy(x.id) + '</button>';
       }).join('') + '</div>';
@@ -1359,7 +1359,7 @@
   }
   function giftsHtml(s, mon) {
     var g = {}; GIFT_ITEMS.forEach(function (it) { var r = giftRec(s, mon, it); if (r) g[it] = r; });
-    return '<label class="fld">🎁 답례품·수첩·달력 <input type="month" class="gm" id="giftMon" value="' + mon + '"> <small>(바꾸면 바로 저장)</small></label>' +
+    return '<label class="fld">🎁 답례품·수첩·달력 <i class="beta-t">beta</i> <input type="month" class="gm" id="giftMon" value="' + mon + '"> <small>(바꾸면 바로 저장)</small></label>' +
       GIFT_ITEMS.map(function (it) {
         var x = g[it] || {};
         return '<div class="gift-row" data-gift="' + it + '"><label class="gchk"><input type="checkbox" data-g="given"' + (x.given ? ' checked' : '') + '> <b>' + it + '</b></label>' +
@@ -1591,7 +1591,7 @@
         }).join('') + '</table></details>');
     });
     html += '<p class="muted">한 번 누르면 그 위치로 이동, 한 번 더 누르면 조사구 카드가 열립니다. 지급 기록은 조사구 카드 아래 「🎁 답례품·수첩·달력」에서 넣습니다.<br>「텐아르」 표시 = 텐아르 지도에서 기록한 답례품(같은 휴대폰·같은 브라우저일 때 함께 보임). 텐아르에만 있는 핀은 텐아르 지도에서 고칩니다.</p>';
-    var body = openSheet('🎁 답례품·수첩·달력', html);
+    var body = openSheet('🎁 답례품·수첩·달력 · beta', html);
     function re() { openGifts({ mon: body.querySelector('#gfMon').value || mon, item: body.querySelector('#gfItem').value, div: body.querySelector('#gfDiv').value, gtype: body.querySelector('#gfType').value, only: body.querySelector('#gfOnly').value }); }
     ['#gfMon', '#gfItem', '#gfDiv', '#gfType', '#gfOnly'].forEach(function (q) { body.querySelector(q).addEventListener('change', re); });
     body.querySelectorAll('[data-gs]').forEach(function (tr) {
@@ -1768,38 +1768,60 @@
     var k = t.toLowerCase();
     return db.sites.some(function (s) { return (s.contacts || []).some(function (c) { return c.name && c.name.toLowerCase() === k; }); });
   }
+  /* v6.7 입력하는 동안 아래로 추천 목록(0.35초 쉬면 검색) · 끝의 ✕로 지우기 */
+  var srSeq = 0, srTimer = null;
+  function hl(t, q) { t = esc(t); var k = esc(q.trim()); if (!k) return t; var i = t.toLowerCase().indexOf(k.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + k.length) + '</mark>' + t.slice(i + k.length); }
+  $('searchInput').addEventListener('input', function () {
+    var q = $('searchInput').value.trim();
+    $('searchClear').hidden = !$('searchInput').value;
+    clearTimeout(srTimer);
+    if (q.length < 2) { srSeq++; hideResults(); return; }
+    srTimer = setTimeout(function () { runSearch(q, true); }, 350);
+  });
+  $('searchClear').addEventListener('click', function () {
+    srSeq++; clearTimeout(srTimer);
+    $('searchInput').value = ''; $('searchClear').hidden = true; hideResults();
+    $('searchInput').focus();
+  });
   $('searchForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var q = $('searchInput').value.trim();
     if (!q) return;
+    clearTimeout(srTimer);
     $('searchInput').blur();
+    runSearch(q, false);
+  });
+  function runSearch(q, live) {
+    var seq = ++srSeq;
     var box = $('searchResults');
     box.hidden = false; document.body.classList.add('sr-open');
-    var mine = localSearch(q);
+    var mine = localSearch(q, live ? 4 : 8);
     var mineHtml = mine.map(function (s) {
-      return '<button class="sr-item" data-sid="' + s.id + '"><b><span class="sr-kind" style="background:' + siteColor(s) + '">내 조사구</span>' + esc(s.name) + '</b><span>' + esc(siteLabel(s)) + ' · ' + esc(s.addr) + '</span></button>';
+      return '<button class="sr-item" data-sid="' + s.id + '"><b><span class="sr-kind" style="background:' + siteColor(s) + '">내 조사구</span>' + hl(s.name, q) + '</b><span>' + esc(siteLabel(s)) + ' · ' + esc(s.addr) + '</span></button>';
     }).join('');
+    if (live) mineHtml = '<div class="sr-live">추천 · 누르면 이동 · 엔터 = 전체 결과</div>' + mineHtml;
     box.innerHTML = mineHtml + '<div class="sr-empty">카카오 검색 중…</div>';
     function bindMine() {
       box.querySelectorAll('[data-sid]').forEach(function (b) {
-        b.addEventListener('click', function () { hideResults(); var s = findSite(b.getAttribute('data-sid')); if (!s) return; map.flyTo({ center: [s.lng, s.lat], zoom: Math.max(map.getZoom(), 16) }); openSite(s.id); });
+        b.addEventListener('click', function () { hideResults(); $('searchInput').blur(); var s = findSite(b.getAttribute('data-sid')); if (!s) return; map.flyTo({ center: [s.lng, s.lat], zoom: Math.max(map.getZoom(), 16) }); openSite(s.id); });
       });
     }
     bindMine();
     (privateQuery(q) ? Promise.resolve([]) : kakaoSearch(q)).then(function (list) {
+      if (seq !== srSeq) return;   /* 그 사이 글자를 더 쳤으면 버림 */
       var h = mineHtml;
       if (list === null) h += '<div class="sr-empty">검색 서비스에 연결하지 못했습니다. 인터넷 연결을 확인하거나 지도를 길게 눌러 위치를 직접 저장하세요.</div>';
       else if (!list.length) h += mine.length ? '' : '<div class="sr-empty">「' + esc(q) + '」 검색 결과가 없습니다.</div>';
-      else h += list.slice(0, 15).map(function (r, i) {
-        return '<button class="sr-item" data-i="' + i + '"><b><span class="sr-kind">' + r.kind + '</span>' + esc(r.name) + '</b><span>' + esc(r.addr) + '</span></button>';
+      else h += list.slice(0, live ? 8 : 15).map(function (r, i) {
+        return '<button class="sr-item" data-i="' + i + '"><b><span class="sr-kind">' + r.kind + '</span>' + hl(r.name, q) + '</b><span>' + esc(r.addr) + '</span></button>';
       }).join('');
       box.innerHTML = h;
       bindMine();
       box.querySelectorAll('[data-i]').forEach(function (b) {
-        b.addEventListener('click', function () { hideResults(); showCandidate(list[+b.getAttribute('data-i')]); });
+        b.addEventListener('click', function () { hideResults(); $('searchInput').blur(); showCandidate(list[+b.getAttribute('data-i')]); });
       });
     });
-  });
+  }
   map.on('click', function () { hideResults(); });
   map.on('touchstart', function () { hideResults(); });
   /* v4.5 검색창 옆 🧭: 고른 위치(검색 결과·지도에서 고른 곳)가 있으면 그곳으로, 검색어만 있으면 그 검색어로 도착지 찾기, 둘 다 없으면 길찾기 창 */

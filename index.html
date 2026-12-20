@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v6.6 (2026-12-21) 돌발상황·주의운전구간: 주변정보 「돌발상황·주의구간」 + 길 안내 중 경로 위 미리 알림. ITS 호출을 itsUrl() 한 곳으로 모음(나중에 AWS 중계로 바꾸기 쉽게, 지금은 직접 호출) -->
+<!-- 어디고 odigo v6.7 (2026-12-21) ①치안 경광등이 지도를 돌리면 위치가 밀리던 문제(CSS position) ②지적도 지번이 다 안 보이던 문제(1,000필지 제한·150개 라벨 제한) ③검색창 추천 목록·✕ 지우기 ④치안 팝업에 성범죄자 알림e 연결 ⑤답례품 beta 표시 ⑥🖼️ 사진(텐아르 사진 관리 그대로, 같은 사진 저장소) -->
+<!-- (이전) 어디고 odigo v6.6 (2026-12-21) 돌발상황·주의운전구간: 주변정보 「돌발상황·주의구간」 + 길 안내 중 경로 위 미리 알림. ITS 호출을 itsUrl() 한 곳으로 모음(나중에 AWS 중계로 바꾸기 쉽게, 지금은 직접 호출) -->
 <!-- (이전) 어디고 odigo v6.5 (2026-12-20) 교통상황 호출 줄임: 갱신 10분, 최소 간격 2분, 안내 중 경로 범위 한 번에 -->
 <!-- (이전) 어디고 odigo v6.4 (2026-12-20) 어디고 정보 QR·주소·복사·공유, 네비 집·사무실·출발/도착 순서·4가지 경로 거리·시간·큰 안내 화살표, 교통·CCTV API 호출 줄임, 주변정보 켜기 기억(처음 기본값), 치안 🚨 경광등(불빛 회전·팝업), 위치정보 시도·시군구·농업기술센터 -->
 <!-- (이전) 어디고 odigo v6.3 (2026-12-20) 카톡·문자로 어디고 주소를 보내면 미리보기 카드가 보이게 og 태그 + og_preview.png(1200×630, 어디고 QR·제목·주소, 텐아르와 같은 형식) -->
@@ -94,7 +95,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=6.6">
+<link rel="stylesheet" href="css/odigo.css?v=6.7">
 </head>
 <body>
 
@@ -103,6 +104,7 @@
   <div class="logo">어디고</div>
   <form id="searchForm" class="search" autocomplete="off">
     <input id="searchInput" type="search" placeholder="장소·주소 검색 (예: 고령군청, 대가야읍 지산리 123)" enterkeyhint="search">
+    <button type="button" id="searchClear" class="sx" aria-label="검색어 지우기" hidden>✕</button>
     <button type="submit" aria-label="검색">검색</button>
   </form>
   <div class="tb-tools">
@@ -151,7 +153,8 @@
 <!-- 지도 오른쪽 버튼 -->
 <div class="fab-col">
   <button id="btnNearby" class="fab" title="주변정보"><span>🧭</span><small>주변정보</small></button>
-  <button id="btnGift" class="fab gift" title="답례품·수첩·달력"><span>🎁</span><small>답례품</small></button>
+  <button id="btnGift" class="fab gift" title="답례품·수첩·달력 (beta)"><span>🎁</span><small>답례품</small><i class="beta-b">beta</i></button>
+  <button id="pmBtn" class="fab" title="사진 관리 · 찍은 곳을 지도에"><span>🖼️</span><small>사진</small></button>
   <button id="btnLocate" class="fab" title="내 위치"><span>📍</span><small>내 위치</small></button>
 </div>
 
@@ -185,15 +188,16 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=6.6"></script>
-<script src="js/store.js?v=6.6"></script>
-<script src="js/survey.js?v=6.6"></script>
-<script src="js/odigo.js?v=6.6"></script>
-<script src="js/layers.js?v=6.6"></script>
-<script src="js/safety.js?v=6.6"></script>
-<script src="js/files.js?v=6.6"></script>
-<script src="js/nav.js?v=6.6"></script>
-<script src="js/placeinfo.js?v=6.6"></script>
-<script src="js/inapp.js?v=6.6"></script>
+<script src="js/nearby.js?v=6.7"></script>
+<script src="js/store.js?v=6.7"></script>
+<script src="js/survey.js?v=6.7"></script>
+<script src="js/odigo.js?v=6.7"></script>
+<script src="js/layers.js?v=6.7"></script>
+<script src="js/safety.js?v=6.7"></script>
+<script src="js/files.js?v=6.7"></script>
+<script src="js/nav.js?v=6.7"></script>
+<script src="js/placeinfo.js?v=6.7"></script>
+<script src="js/inapp.js?v=6.7"></script>
+<script src="js/photo.js?v=6.7"></script>
 </body>
 </html>

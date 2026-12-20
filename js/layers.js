@@ -145,9 +145,17 @@
     var key = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(4); }).join(',');
     if (cache[d.id] && cache[d.id].key === key) return Promise.resolve(cache[d.id].fc);
     var box = 'BOX(' + b.getWest().toFixed(6) + ',' + b.getSouth().toFixed(6) + ',' + b.getEast().toFixed(6) + ',' + b.getNorth().toFixed(6) + ')';
-    var cb = '__odVw' + (++seq);
-    return jsonp(dataUrl(d.data, '&geomFilter=' + encodeURIComponent(box), 1000, 'true', cb), cb).then(function (res) {
-      var fs = featuresOf(res);
+    /* v6.7 한 번에 1,000필지까지만 와서 넓게 보면 지적선·지번이 빠졌음 → 1,000개가 차면 다음 쪽(page)을 더 받음 (최대 4쪽 = 4,000필지) */
+    function page(pg) {
+      var cb = '__odVw' + (++seq);
+      return jsonp(dataUrl(d.data, '&geomFilter=' + encodeURIComponent(box), 1000, 'true', cb) + '&page=' + pg, cb).then(function (res) {
+        var fs = featuresOf(res);
+        if (!fs) return pg === 1 ? null : [];
+        if (fs.length >= 1000 && pg < 4) return page(pg + 1).then(function (more) { return fs.concat(more || []); });
+        return fs;
+      });
+    }
+    return page(1).then(function (fs) {
       var fc = { type: 'FeatureCollection', features: fs || [] };
       if (fs) cache[d.id] = { key: key, fc: fc };
       return fc;
@@ -261,12 +269,13 @@
   function cadLabels(fc) {
     if (map().getZoom() < 17) return;
     var z = map().getZoom(), size = z >= 19 ? 16 : z >= 17 ? 13 + (z - 17) * 1.5 : 10;
-    var seen = {}, n = 0;
-    for (var i = 0; i < fc.features.length && n < 150; i++) {
+    /* v6.7 예전엔 받은 순서대로 150개만 → 화면 밖 필지에 써 버려 화면 안 지번이 빠졌음. 화면 안 필지만, 600개까지 */
+    var vb = map().getBounds(), seen = {}, n = 0;
+    for (var i = 0; i < fc.features.length && n < 600; i++) {
       var p = fc.features[i].properties, bu = String(p.bubun || '').replace(/\D+$/, '');   /* bubun에 지목 글자가 붙어 오는 경우가 있음(예: "1전") */
       var t = String(p.bonbun || '').replace(/\D+$/, '') + (bu && bu !== '0' ? '-' + bu : '');
       if (!t) continue;
-      var c = centroid(fc.features[i]); if (!c) continue;
+      var c = centroid(fc.features[i]); if (!c || !vb.contains(c.c)) continue;
       var k = t + '@' + c.c[0].toFixed(5); if (seen[k]) continue; seen[k] = 1;
       addMark('cadastral', c.c, 'cad-label', t, 'font-size:' + size.toFixed(1) + 'px'); n++;
     }
