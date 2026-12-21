@@ -340,14 +340,24 @@
       .catch(function () { delete cctvCells[id]; throw new Error('cell'); });
     return cctvCells[id];
   }
-  function makeCamIcon() {
-    var r = 2, s = 22 * r, cv = document.createElement('canvas'); cv.width = cv.height = s;
+  /* n 있으면(v6.8 묶음) 같은 카메라 동그라미 + 오른쪽 위 개수 */
+  function makeCamIcon(n) {
+    var r = 2, txt = n ? (n > 999 ? '999+' : String(n)) : '', bw = n ? [0, 13, 16, 20, 24][Math.min(txt.length, 4)] : 0;
+    var W = n ? 22 + bw - 6 : 22, H = n ? 27 : 22, oy = n ? 5 : 0;
+    var cv = document.createElement('canvas'); cv.width = W * r; cv.height = H * r;
     var g = cv.getContext('2d');
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(11 * r, 11 * r, 10 * r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#495057'; g.beginPath(); g.arc(11 * r, 11 * r, 8.5 * r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff'; roundRect(g, 5 * r, 8 * r, 9 * r, 6.5 * r, 1.5 * r); g.fill();          /* 몸체 */
-    g.beginPath(); g.moveTo(14 * r, 10 * r); g.lineTo(17.5 * r, 8 * r); g.lineTo(17.5 * r, 14.5 * r); g.lineTo(14 * r, 12.5 * r); g.closePath(); g.fill();   /* 렌즈 */
-    return { width: s, height: s, data: g.getImageData(0, 0, s, s).data };
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(11 * r, (oy + 11) * r, 10 * r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#495057'; g.beginPath(); g.arc(11 * r, (oy + 11) * r, 8.5 * r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; roundRect(g, 5 * r, (oy + 8) * r, 9 * r, 6.5 * r, 1.5 * r); g.fill();          /* 몸체 */
+    g.beginPath(); g.moveTo(14 * r, (oy + 10) * r); g.lineTo(17.5 * r, (oy + 8) * r); g.lineTo(17.5 * r, (oy + 14.5) * r); g.lineTo(14 * r, (oy + 12.5) * r); g.closePath(); g.fill();   /* 렌즈 */
+    if (n) {
+      var bx = W - bw - 0.5;
+      g.fillStyle = '#fff'; roundRect(g, bx * r, 0.5 * r, bw * r, 13 * r, 6.5 * r); g.fill();
+      g.fillStyle = '#e8590c'; roundRect(g, (bx + 1.2) * r, 1.7 * r, (bw - 2.4) * r, 10.6 * r, 5.3 * r); g.fill();
+      g.fillStyle = '#fff'; g.font = 'bold ' + (8.5 * r) + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(txt, (bx + bw / 2) * r, 7.4 * r);
+    }
+    return { width: W * r, height: H * r, data: g.getImageData(0, 0, W * r, H * r).data };
   }
   function ensureCctvLayers() {
     var map = app().map;
@@ -358,11 +368,13 @@
     /* 주차장 레이어보다 아래에 깔리도록 (있으면 그 앞에 추가) */
     var before = map.getLayer('nb-parking-cluster') ? 'nb-parking-cluster' : undefined;
     map.addLayer({ id: 'nb-cctv-cluster', type: 'circle', source: 'nb-cctv', filter: ['has', 'point_count'], minzoom: CCTV_MIN_ZOOM,
-      paint: { 'circle-color': 'rgba(73,80,87,.72)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
-        'circle-radius': ['step', ['get', 'point_count'], 9, 10, 12, 30, 15, 100, 19] } }, before);
+      paint: { 'circle-opacity': 0, 'circle-stroke-width': 0, 'circle-radius': 14 } }, before);   /* v6.8 동그라미는 숨기고 누르는 자리로만 */
     map.addLayer({ id: 'nb-cctv-pt', type: 'symbol', source: 'nb-cctv', filter: ['!', ['has', 'point_count']], minzoom: CCTV_MIN_ZOOM,
       layout: { 'icon-image': 'nb-cam', 'icon-allow-overlap': true } }, before);
-    addClusterIcon(map, 'nb-cctv', 'nb-cl-cam', '📷', 12, CCTV_MIN_ZOOM, [0.8, 10, 1, 30, 1.2, 100, 1.5], before);
+    /* v6.8 묶음도 낱개와 같은 카메라 동그라미 + 묶인 개수 (예전: 회색 동그라미 안 📷) */
+    map.addLayer({ id: 'nb-cctv-clico', type: 'symbol', source: 'nb-cctv', filter: ['has', 'point_count'], minzoom: CCTV_MIN_ZOOM,
+      layout: { 'icon-image': ['concat', 'nb-cam-n', ['to-string', ['get', 'point_count']]], 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, before);
+    map.on('styleimagemissing', function (e) { var m = /^nb-cam-n(\d+)$/.exec(e.id || ''); if (m && !map.hasImage(e.id)) map.addImage(e.id, makeCamIcon(+m[1]), { pixelRatio: 2 }); });
     map.on('click', 'nb-cctv-clico', function (e) { var f = e.features[0]; Promise.resolve(map.getSource('nb-cctv').getClusterExpansionZoom(f.properties.cluster_id)).then(function (z) { map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z, 19) }); }); });
     map.on('click', 'nb-cctv-pt', function (e) { var f = e.features && e.features[0]; if (f) showCctvPopup(cctvAll[f.properties.k]); });
     map.on('click', 'nb-cctv-cluster', function (e) {

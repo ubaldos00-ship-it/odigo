@@ -2,7 +2,7 @@
 저장소 odigo에 폴더 구조 그대로 올리기:
   index.html
   css/odigo.css
-  js/nearby.js     교통 CCTV 묶음 ▶+개수, 교통상황 5분 갱신
+  js/nearby.js     교통 CCTV·CCTV 설치 위치 묶음 = 낱개 아이콘+개수, 교통상황 5분 갱신
   js/nav.js        경로 바로 계산, 안내문 바로잡음, 차를 경로 위에
   js/safety.js     출장 창 조사구 목록 고르기
   js/placeinfo.js  공공기관 누르면 지도로
