@@ -8,3 +8,4 @@
   js/placeinfo.js  공공기관 누르면 지도로
   js/odigo.js      버전, showPlace
   js/weather.js    (새 파일) 날씨
+  js/weather.js    + 출장 가는 곳 날씨(조사구 카드·길찾기 도착 시각·출장 창·핀 팝업 🌤 날씨)

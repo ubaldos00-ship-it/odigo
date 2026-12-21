@@ -244,6 +244,7 @@
   function summaryHtml() {
     var r = st.route;
     return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small></div>' +
+      '<div id="nvWx"></div>' +   /* v6.8 도착지 날씨(도착 예정 시각) */
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
       '<label class="chk-all"><input type="checkbox" id="nvVoice"' + (st.voice ? ' checked' : '') + '> 🔊 음성 안내</label>' +
       '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·🚧 돌발상황 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
@@ -252,6 +253,11 @@
   }
   function bindSummary(body) {
     var sb = body.querySelector('#nvStart'); if (sb) sb.addEventListener('click', startGuide);
+    var wx = body.querySelector('#nvWx');
+    if (wx && st.route && st.end && window.OdigoWeather) {
+      var at = Date.now() + (st.route.duration || 0) * 1000, t = new Date(at);
+      OdigoWeather.fill(wx, st.end.lat, st.end.lng, st.end.name, at, '🌤 도착(' + t.getHours() + ':' + ('0' + t.getMinutes()).slice(-2) + ') 날씨');
+    }
     var fb = body.querySelector('#nvFit'); if (fb) fb.addEventListener('click', fitRoute);
     var vb = body.querySelector('#nvVoice'); if (vb) vb.addEventListener('change', function () { setVoice(vb.checked); });
     var hb = body.querySelector('#nvHz'); if (hb) hb.addEventListener('change', function () { st.hzOn = hb.checked; lsSet(HZ_KEY, hb.checked ? '1' : '0'); hzDraw(); });

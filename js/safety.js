@@ -115,6 +115,7 @@
       (t ? '<div class="sf-loc"><b>' + esc(t.name) + '</b><small>' + esc(t.addr || (t.lat.toFixed(5) + ', ' + t.lng.toFixed(5))) + '</small>' +
         '<span class="sf-links"><a href="' + kakaoMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">카카오맵</a> · <a href="' + naverMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">네이버지도</a> · <button class="btn sm" data-a="chgdest">다른 조사구</button></span></div>'
         : '<p class="muted">선택한 조사구가 없어 현재 위치만 보냅니다. <button class="btn sm" data-a="pickdest">조사구 고르기</button></p>') +
+      (t ? '<div id="sfWx"></div>' : '') +   /* v6.8 출장 가는 곳 날씨 */
       '<label class="fld">보낼 문구 (고칠 수 있음)</label><textarea id="sfText" rows="7">' + esc(c.text) + '</textarea>' +
       (sf.kakaoRoom ? '<p class="sf-room">카카오톡에서 「<b>' + esc(sf.kakaoRoom) + '</b>」 방을 골라 주세요</p>' : '<p class="muted">내 설정에서 안전 연락방 이름을 정해 두면 여기에 안내합니다.</p>') +
       '<div class="sf-btns">' +
@@ -126,6 +127,7 @@
       '</div>' +
       '<p class="muted">위치는 어디고 서버로 보내지 않습니다. 카톡·문자 앱에서 내용을 확인하고 직접 전송하세요.</p>';
     var body = A().openSheet('🚨 출장다녀오겠습니다', html);
+    if (t && window.OdigoWeather) OdigoWeather.fill(body.querySelector('#sfWx'), t.lat, t.lng, t.name, 0, '🌤 목적지 날씨');
     var ta = body.querySelector('#sfText');
     ta.addEventListener('input', function () { c.text = ta.value; c.edited = true; });
     function on(a, fn) { var b = body.querySelector('[data-a="' + a + '"]'); if (b) b.addEventListener('click', fn); }

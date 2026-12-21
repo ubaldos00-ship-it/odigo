@@ -1393,6 +1393,7 @@
       '<div id="svCard"></div>' +
       (s.division === 'agri' && (s.type === 'livecost' || s.type === 'livestock') ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/dudang/" target="_blank" rel="noopener">🐄 두당 열기 (새 창)</a></div>' : '') +
       (s.division === 'agri' && s.type === 'prod' ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/home/" target="_blank" rel="noopener">🌾 텐아르 열기 (새 창)</a></div>' : '') +
+      '<div id="wxCard"></div>' +   /* v6.8 조사구 날씨 */
       '<div class="row"><button class="btn" style="flex:1" data-act="park">🅿 주변 주차장</button><button class="btn" style="flex:1" data-act="crime">🛡 이 지역 범죄 통계</button></div>' +
       '<div class="row"><button class="btn sf-go full" data-act="safe">🚨 이 핀 위치 보내기 (출장다녀오겠습니다)</button></div>' +
       (s.memo ? '<label class="fld">메모</label><div class="memo">' + esc(s.memo) + '</div>' : '') +
@@ -1411,6 +1412,7 @@
     on('visit', function () { openVisitForm(s); });
     on('cls', function () { openClassify([s.id]); });
     on('safe', function () { openSafety({ name: dispName(s), addr: s.addr, lat: s.lat, lng: s.lng }); });
+    if (window.OdigoWeather && isFinite(s.lat)) OdigoWeather.fill(body.querySelector('#wxCard'), s.lat, s.lng, dispName(s), 0, '🌤 이곳 날씨');
     on('edit', function () { openSiteForm({}, s); });
     on('move', function () { startMoveSite(s); });
     on('crime', function () { try { window.OdigoNearby.crimeSheet(s.lat, s.lng, dispName(s), s.addr); } catch (e) { toast('범죄 통계를 불러오지 못했습니다'); } });
@@ -1847,7 +1849,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = '<div class="pop-h"><b>' + esc(r.name) + '</b> <span class="cpw">' + copyBtn(r.addr) + '</span></div>' +
       '<div class="pop-addr">' + esc(r.jibun && r.jibun !== r.addr ? '지번 ' + r.jibun : (r.addr ? '' : r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + ' · 주소 확인 중…')) + '</div>' +
-      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button></div>' +
+      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button><button type="button" class="ma-i" data-wx>🌤 날씨</button></div>' +
       '<div class="pop-2"><button class="btn primary" data-s>조사구 등록</button><button class="btn" data-nav>🚗 길찾기</button></div>' +
       '<button class="btn sf-go full" data-sf style="margin-top:6px">🚨 이 위치 보내기</button>';
     var pop = new maplibregl.Popup({ offset: 40, closeButton: true, closeOnClick: false, maxWidth: '280px' })
@@ -1862,6 +1864,7 @@
     wrap.querySelector('[data-info]').addEventListener('click', function () {
       if (window.OdigoPlaceInfo) OdigoPlaceInfo.open({ name: r.kind === '장소' ? r.name : '', lat: r.lat, lng: r.lng }); else toast('위치정보 기능을 불러오지 못했습니다');
     });   /* v4.5 어디고 지도·네이버·카카오·T맵 */
+    wrap.querySelector('[data-wx]').addEventListener('click', function () { if (window.OdigoWeather) OdigoWeather.openAt(r.lat, r.lng, r.kind === '장소' ? r.name : (r.addr || '고른 위치')); });
     wrap.querySelector('[data-sf]').addEventListener('click', function () {
       if (!db.profile) { openProfile(true); return; }
       openSafety({ name: r.kind === '장소' ? r.name : '지도에서 선택한 위치', addr: r.addr, lat: r.lat, lng: r.lng });
