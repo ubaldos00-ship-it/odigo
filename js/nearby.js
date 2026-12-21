@@ -37,7 +37,7 @@
       note: '설치 위치 안내만 합니다. 작동 여부·촬영 범위는 알 수 없습니다.' },
     { id: 'traffic', ico: '≋', color: '#2f9e44', name: '교통상황', stage: '2차',
       provider: '국가교통정보센터(ITS) · 교통소통정보 + 표준노드링크',
-      basis: '실시간 · 켜져 있을 때 10분마다 갱신 · 15분 지난 관측은 정보 없음', status: 'live',
+      basis: '실시간 · 켜져 있을 때 5분마다 갱신 · 15분 지난 관측은 정보 없음', status: 'live',
       note: '상태는 국가교통정보센터 지도와 같은 제한속도 대비 기준: 원활 80% 이상 · 서행 40~80% · 정체 40% 미만. 경로 계산은 하지 않습니다.' },
     { id: 'cctvVideo', ico: '▶', color: '#1c7ed6', name: '교통 CCTV 영상', stage: '2차',
       provider: '국가교통정보센터(ITS) · 고속도로·국도 CCTV',
@@ -460,7 +460,7 @@
     itsQuotaAt = Date.now();
     app().toast('국가교통정보센터 이번 달 호출 한도가 다 차서 교통상황·교통 CCTV를 잠시 쓸 수 없습니다 · ' + itsResumeText() + ' 다시 열립니다(한도를 늘리면 바로 재개)');
   }
-  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 600000,   /* v6.5 2분 → 10분 */ STALE_MIN = 15, OLD_MIN = 60;
+  var TRAFFIC_MIN_ZOOM = 11, MINOR_MIN_ZOOM = 14, TRAFFIC_REFRESH_MS = 300000,   /* v6.5 2분 → 10분, v6.8 → 5분 */ STALE_MIN = 15, OLD_MIN = 60;
   var TRAFFIC_COLORS = { 1: '#2b9a3e', 2: '#f2b705', 3: '#d9230f', 0: '#adb5bd' };   /* ITS 지도와 비슷한 초록·노랑·빨강 */
   var TRAFFIC_LABEL = { 1: '원활', 2: '서행', 3: '정체', 0: '정보 없음' };
   var linkMeta = null, linkMetaP = null, linkCells = {}, links = {};   /* links[linkId] = {name, rank, coords} */
@@ -672,13 +672,23 @@
       });
     });
   }
-  function makeVcamIcon() {
-    var r = 2, s = 22 * r, cv = document.createElement('canvas'); cv.width = cv.height = s;
+  /* n 있으면(v6.8 묶음) 오른쪽 위에 개수 동그라미 */
+  function makeVcamIcon(n) {
+    var r = 2, txt = n ? (n > 99 ? '99+' : String(n)) : '', bw = n ? (txt.length > 2 ? 20 : txt.length > 1 ? 16 : 13) : 0;
+    var W = n ? 22 + bw - 6 : 22, H = n ? 27 : 22, ox = 0, oy = n ? 5 : 0;
+    var cv = document.createElement('canvas'); cv.width = W * r; cv.height = H * r;
     var g = cv.getContext('2d');
-    g.fillStyle = '#fff'; roundRect(g, 1 * r, 1 * r, 20 * r, 20 * r, 5 * r); g.fill();
-    g.fillStyle = '#1c7ed6'; roundRect(g, 2.5 * r, 2.5 * r, 17 * r, 17 * r, 4 * r); g.fill();
-    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(8.5 * r, 6.5 * r); g.lineTo(15.5 * r, 11 * r); g.lineTo(8.5 * r, 15.5 * r); g.closePath(); g.fill();
-    return { width: s, height: s, data: g.getImageData(0, 0, s, s).data };
+    g.fillStyle = '#fff'; roundRect(g, (ox + 1) * r, (oy + 1) * r, 20 * r, 20 * r, 5 * r); g.fill();
+    g.fillStyle = '#1c7ed6'; roundRect(g, (ox + 2.5) * r, (oy + 2.5) * r, 17 * r, 17 * r, 4 * r); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo((ox + 8.5) * r, (oy + 6.5) * r); g.lineTo((ox + 15.5) * r, (oy + 11) * r); g.lineTo((ox + 8.5) * r, (oy + 15.5) * r); g.closePath(); g.fill();
+    if (n) {
+      var bx = W - bw - 0.5;
+      g.fillStyle = '#fff'; roundRect(g, bx * r, 0.5 * r, bw * r, 13 * r, 6.5 * r); g.fill();
+      g.fillStyle = '#e8590c'; roundRect(g, (bx + 1.2) * r, 1.7 * r, (bw - 2.4) * r, 10.6 * r, 5.3 * r); g.fill();
+      g.fillStyle = '#fff'; g.font = 'bold ' + (8.5 * r) + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(txt, (bx + bw / 2) * r, 7.4 * r);
+    }
+    return { width: W * r, height: H * r, data: g.getImageData(0, 0, W * r, H * r).data };
   }
   function ensureVcamLayers() {
     var map = app().map;
@@ -687,11 +697,13 @@
     if (!map.hasImage('nb-vcam')) map.addImage('nb-vcam', makeVcamIcon(), { pixelRatio: 2 });
     map.addSource('nb-vcam', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: 12, clusterRadius: 30 });
     map.addLayer({ id: 'nb-vcam-cluster', type: 'circle', source: 'nb-vcam', filter: ['has', 'point_count'], minzoom: VCAM_MIN_ZOOM,
-      paint: { 'circle-color': 'rgba(28,126,214,.8)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
-        'circle-radius': ['step', ['get', 'point_count'], 9, 10, 12, 30, 15] } });
+      paint: { 'circle-opacity': 0, 'circle-stroke-width': 0, 'circle-radius': 14 } });   /* v6.8 동그라미는 숨기고 누르는 자리로만 */
     map.addLayer({ id: 'nb-vcam-pt', type: 'symbol', source: 'nb-vcam', filter: ['!', ['has', 'point_count']], minzoom: VCAM_MIN_ZOOM,
       layout: { 'icon-image': 'nb-vcam', 'icon-allow-overlap': true } });
-    addClusterIcon(map, 'nb-vcam', 'nb-cl-vcam', '🎥', 12, VCAM_MIN_ZOOM, [0.8, 10, 1, 30, 1.2]);
+    /* v6.8 묶음도 낱개와 같은 ▶ 네모 + 묶인 개수 (예전: 🎥 영화 카메라) */
+    map.addLayer({ id: 'nb-vcam-clico', type: 'symbol', source: 'nb-vcam', filter: ['has', 'point_count'], minzoom: VCAM_MIN_ZOOM,
+      layout: { 'icon-image': ['concat', 'nb-vcam-n', ['to-string', ['get', 'point_count']]], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    map.on('styleimagemissing', function (e) { var m = /^nb-vcam-n(\d+)$/.exec(e.id || ''); if (m && !map.hasImage(e.id)) map.addImage(e.id, makeVcamIcon(+m[1]), { pixelRatio: 2 }); });
     map.on('click', 'nb-vcam-clico', function (e) { var f = e.features[0]; Promise.resolve(map.getSource('nb-vcam').getClusterExpansionZoom(f.properties.cluster_id)).then(function (z) { map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z, 16) }); }); });
     map.on('click', 'nb-vcam-pt', function (e) { var f = e.features && e.features[0]; if (f) showVcamPopup(vcamAll[f.properties.k]); });
     map.on('click', 'nb-vcam-cluster', function (e) {

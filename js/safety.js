@@ -113,7 +113,7 @@
       '<label class="fld">현재 내 위치 <button class="btn sm" data-a="relocate">다시 조회</button></label>' + meHtml +
       '<label class="fld">조사 목적지</label>' +
       (t ? '<div class="sf-loc"><b>' + esc(t.name) + '</b><small>' + esc(t.addr || (t.lat.toFixed(5) + ', ' + t.lng.toFixed(5))) + '</small>' +
-        '<span class="sf-links"><a href="' + kakaoMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">카카오맵</a> · <a href="' + naverMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">네이버지도</a></span></div>'
+        '<span class="sf-links"><a href="' + kakaoMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">카카오맵</a> · <a href="' + naverMapLink(t.name, t.lat, t.lng) + '" target="_blank" rel="noopener">네이버지도</a> · <button class="btn sm" data-a="chgdest">다른 조사구</button></span></div>'
         : '<p class="muted">선택한 조사구가 없어 현재 위치만 보냅니다. <button class="btn sm" data-a="pickdest">조사구 고르기</button></p>') +
       '<label class="fld">보낼 문구 (고칠 수 있음)</label><textarea id="sfText" rows="7">' + esc(c.text) + '</textarea>' +
       (sf.kakaoRoom ? '<p class="sf-room">카카오톡에서 「<b>' + esc(sf.kakaoRoom) + '</b>」 방을 골라 주세요</p>' : '<p class="muted">내 설정에서 안전 연락방 이름을 정해 두면 여기에 안내합니다.</p>') +
@@ -133,10 +133,36 @@
     on('destonly', function () { c.meNote = '확인 못 함(GPS)'; c.edited = false; render('ready'); });
     on('uselast', function () { c.me = { lat: lastFix.lat, lng: lastFix.lng, acc: lastFix.acc, at: lastFix.at, last: true }; c.gpsErr = ''; c.edited = false; render('ready'); });
     on('pickmap', function () { A().closeSheet(); A().toast('지도를 길게 눌러 핀을 찍고 「🚨 이 위치 보내기」를 누르세요'); });
-    on('pickdest', function () { A().closeSheet(); A().toast('조사구 카드나 지도 핀에서 「🚨 이 위치 보내기」를 누르세요'); });
+    on('pickdest', function () { pickDest(c); });   /* v6.8 목록 창에서 바로 고르기 */
+    on('chgdest', function () { pickDest(c); });
     on('kakao', function () { shareKakao(c); });
     on('sms', function () { sendSms(c, body.querySelector('#sfTo').value); });
     on('copy', function () { copy(c.text).then(function (ok) { A().toast(ok ? '문구를 복사했습니다' : '복사하지 못했습니다 · 문구를 길게 눌러 복사하세요'); }); });
+  }
+
+  /* v6.8 조사구 고르기: 내 조사구 목록 창(검색 가능) → 누르면 목적지로 정하고 출장 창으로 돌아감 */
+  function pickDest(c) {
+    var list = (A().data && A().data.sites ? A().data.sites() : []).filter(function (x) { return isFinite(x.lat) && isFinite(x.lng); });
+    var nm = function (x) { return A().dispName ? A().dispName(x) : (x.name || ''); };
+    var body = A().openSheet('🚨 조사 목적지 고르기', '<input class="inp" id="sfQ" placeholder="조사구 이름·주소·번호로 찾기">' +
+      '<div id="sfList" class="sr-list"></div><div class="row"><button class="btn" id="sfBack">← 출장 창으로</button></div>');
+    function draw() {
+      var q = body.querySelector('#sfQ').value.trim().toLowerCase();
+      var hit = list.filter(function (x) { return !q || (nm(x) + ' ' + (x.addr || '') + ' ' + (x.josaguNo || '')).toLowerCase().indexOf(q) >= 0; }).slice(0, 80);
+      body.querySelector('#sfList').innerHTML = hit.map(function (x) { return '<button type="button" class="sr-item" data-id="' + esc(x.id) + '"><b>' + esc(nm(x)) + '</b><span>' + esc(x.addr || '') + '</span></button>'; }).join('') ||
+        '<p class="muted">' + (list.length ? '찾는 조사구가 없습니다.' : '등록된 조사구가 없습니다.') + '</p>';
+      body.querySelectorAll('#sfList [data-id]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var x = list.filter(function (y) { return String(y.id) === b.getAttribute('data-id'); })[0]; if (!x) return;
+          if (c !== cur) return;
+          c.target = { name: x.name || nm(x), addr: x.addr, lat: x.lat, lng: x.lng }; c.edited = false;
+          render(c.me || c.gpsErr ? 'ready' : 'locating');
+        });
+      });
+    }
+    body.querySelector('#sfQ').addEventListener('input', draw);
+    body.querySelector('#sfBack').addEventListener('click', function () { if (c === cur) render(c.me || c.gpsErr ? 'ready' : 'locating', true); });
+    draw();
   }
 
   /* ───────── 보내기 ───────── */

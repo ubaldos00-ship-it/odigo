@@ -141,7 +141,7 @@
     A().toast('현재 위치를 확인하는 중…');
     myPos().then(function (p) {
       if (!p) { A().toast('현재 위치를 확인하지 못했습니다 (위치 권한 확인)'); open({ noAuto: true }); return; }
-      st.start = p; open({ noAuto: true }); go();
+      st.start = p; open({ noAuto: true });   /* v6.8 open()이 바로 계산 */
     });
   }
   function favSetup(k) {
@@ -183,9 +183,10 @@
         var a = st.alt[m.id];
         return '<button type="button" class="nv-mode' + (st.mode === m.id ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b>' + (m.sub ? '<i>' + m.sub + '</i>' : '') + '<small>' + (a ? fmtD(a.distance) + ' · ' + fmtT(a.duration) : (st.start && st.end ? '…' : '')) + '</small></button>';
       }).join('') + '</div>' +
-      '<div class="row"><button class="btn primary" id="nvGo" style="flex:1"' + (st.start && st.end ? '' : ' disabled') + '>🧭 경로 보기</button>' + (st.route ? '<button class="btn" id="nvClear">경로 지우기</button>' : '') + '</div>' +
-      '<div id="nvOut">' + (st.route ? summaryHtml() : '') + '</div>' +
-      '<p class="muted">경로는 OpenStreetMap 도로 자료로 계산합니다(Valhalla·OSRM 공개 서버). <b>실시간 교통·단속 정보는 반영되지 않습니다</b>. 운전 중에는 카카오맵·네이버지도·T맵 안내도 함께 확인하세요.</p>';
+      /* v6.8 「경로 보기」 버튼 없앰 — 출발·도착이 정해지면 4가지 경로를 바로 계산 */
+      '<div id="nvOut">' + (st.route && st.alt[st.mode] === st.route ? summaryHtml() : (st.start && st.end ? '<p class="muted">🧭 경로를 계산하는 중…</p>' : '')) + '</div>' +
+      (st.route ? '<div class="row"><button class="btn sm" id="nvClear">경로 지우기</button></div>' : '') +
+      '<p class="muted">경로는 <b>카카오모빌리티 길찾기</b>(실시간 교통·회전 제한 반영)로 계산합니다. 카카오가 안 되거나 하루 무료 한도를 넘으면 OpenStreetMap 도로 자료(Valhalla·OSRM 공개 서버)로 계산하며, 이때는 교통 상황이 반영되지 않습니다. 운전 중에는 카카오맵·네이버지도·T맵 안내도 함께 확인하세요.</p>';
     var body = A().openSheet('🧭 어디고 길찾기', html);
     body.querySelectorAll('[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -210,9 +211,13 @@
       });
     });
     body.querySelector('#nvSwap').addEventListener('click', function () { var t = st.start; st.start = st.end; st.end = t; st.alt = {}; open(); });
-    body.querySelector('#nvGo').addEventListener('click', go);
-    var cl = body.querySelector('#nvClear'); if (cl) cl.addEventListener('click', function () { stop(); clearRoute(); open(); });
+    var cl = body.querySelector('#nvClear'); if (cl) cl.addEventListener('click', function () { stop(); clearRoute(); st.end = null; st.calcKey = null; open({ noAuto: true }); });
     bindSummary(body);
+    /* v6.8 출발·도착이 있고 지금 경로가 없으면 바로 계산 (같은 출발·도착·경로 종류는 한 번만) */
+    if (st.start && st.end && !st.alt[st.mode]) {
+      var ck = [st.start.lat, st.start.lng, st.end.lat, st.end.lng, st.mode].join(',');
+      if (st.calcKey !== ck) { st.calcKey = ck; setTimeout(go, 50); }
+    }
     if (!st.start && !o.noAuto) myPos().then(function (p) { if (p && !st.start) { st.start = p; open({ noAuto: true }); } });
   }
   /* 고른 경로 먼저 계산 → 나머지 경로도 차례로 계산해 거리·시간 비교 표시
@@ -220,7 +225,7 @@
   function go() {
     var a = st.start, b = st.end, me = st.mode;
     route(a, b, me).then(function (r) {
-      if (!r) return;
+      if (!r) { var o = $('nvOut'); if (o) o.innerHTML = '<p class="muted">경로를 찾지 못했습니다. <button class="btn sm" id="nvRetry">다시 계산</button></p>', o.querySelector('#nvRetry').addEventListener('click', function () { st.calcKey = null; go(); }); return; }
       st.alt[me] = r; useRoute(r); fitRoute(); open();
       /* 카카오 경로면 다른 경로는 미리 계산하지 않음(무료 한도 아끼기) — 버튼을 누를 때 계산 */
       var rest = MODES.filter(function (m) { return m.id !== me && !st.alt[m.id]; }), k = 0, useK = r.src === 'kakao';
@@ -358,16 +363,30 @@
   }
   /* 지나온 길 지우기: 경로에서 지금 위치와 가장 가까운 점(앞쪽으로만 찾음)부터 남은 선만 그림 */
   /* v4.5 진행 위치 = 경로 선분 중 가장 가까운 곳(앞쪽 위주로 찾음) → 지나온 길 지우기·갈림길 넘기기·남은 거리에 씀 */
-  function trim(la, lo) {
-    var c = st.route.coords, best = 1e9, bi = st.ci, from = Math.max(0, st.ci - 3), end = Math.min(c.length - 1, st.ci + 800);
-    for (var i = from; i < end; i++) { var d = segD(la, lo, c[i], c[i + 1]); if (d < best - 0.5) { best = d; bi = i; } }
-    if (best < 80) st.ci = bi;   /* 많이 벗어났을 땐 진행 위치를 그대로 둠 */
+  /* v6.8 정확도: ① 진행 위치는 지금 위치에서 앞쪽 400m(빠르면 더) 안에서만 찾음
+     — 인터체인지처럼 경로가 자기 자신 가까이 지나갈 때 앞 구간으로 건너뛰어 고리 길을 건너질러 그리던 문제
+     ② 경로 25m 안이면 자동차·남은 선을 경로 위 점에 붙여 그림 (GPS 흔들림으로 선이 풀밭을 가로지르지 않게) */
+  function trim(la, lo, spd) {
+    var c = st.route.coords, best = 1e9, bi = st.ci, bt = 0, from = Math.max(0, st.ci - 3), base = st.cum[st.ci] || 0;
+    var ahead = 400 + Math.max(0, spd || 0) * 8;
+    for (var i = from; i < c.length - 1; i++) {
+      if (st.cum[i] - base > ahead) break;
+      var q = segP(la, lo, c[i], c[i + 1]); if (q[0] < best - 0.5) { best = q[0]; bi = i; bt = q[1]; }
+    }
+    if (best >= 80) {   /* 앞쪽에 없으면(터널·GPS 끊김 뒤) 넓게 찾되 아주 가까울 때만 인정 */
+      var b2 = 1e9, i2 = -1, t2 = 0;
+      for (var j = from; j < Math.min(c.length - 1, st.ci + 2000); j++) { var q2 = segP(la, lo, c[j], c[j + 1]); if (q2[0] < b2) { b2 = q2[0]; i2 = j; t2 = q2[1]; } }
+      if (b2 < 30) { best = b2; bi = i2; bt = t2; }
+    }
+    if (best < 80) st.ci = bi; else bt = 0;
     bi = st.ci;
-    var nx = c[Math.min(bi + 1, c.length - 1)];
-    st.pg = st.cum[Math.min(bi + 1, c.length - 1)] - Math.min(distM(la, lo, nx[1], nx[0]), st.cum[Math.min(bi + 1, c.length - 1)] - st.cum[bi]);
+    var a = c[bi], nx = c[Math.min(bi + 1, c.length - 1)];
+    var sp = [a[0] + (nx[0] - a[0]) * bt, a[1] + (nx[1] - a[1]) * bt];   /* 경로 위 가장 가까운 점 */
+    st.pg = st.cum[bi] + (st.cum[Math.min(bi + 1, c.length - 1)] - st.cum[bi]) * bt;
+    var on = best < 25, head = on ? sp : [lo, la];
     var src = A().map.getSource('nv-route');
-    if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[lo, la]].concat(c.slice(bi + 1)) } });
-    return best;
+    if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [head].concat(c.slice(bi + 1)) } });
+    return { d: best, snap: on ? [sp[1], sp[0]] : null };
   }
   function bearing(a1, o1, a2, o2) {
     var f1 = a1 * Math.PI / 180, f2 = a2 * Math.PI / 180, dl = (o2 - o1) * Math.PI / 180;
@@ -467,6 +486,13 @@
     navMode(false);
   }
   /* v4.5 경로까지 거리 = 꼭짓점이 아니라 선분까지 거리 (고속도로처럼 꼭짓점이 드문 곳에서 잘못 「벗어남」 되던 것 고침) */
+  /* 선분까지 거리와 선분 위 위치(0~1) */
+  function segP(la, lo, a, b) {
+    var k = Math.cos(la * Math.PI / 180) * 111320, M = 110540;
+    var ax = (a[0] - lo) * k, ay = (a[1] - la) * M, bx = (b[0] - lo) * k, by = (b[1] - la) * M;
+    var dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    var x = ax + t * dx, y = ay + t * dy; return [Math.sqrt(x * x + y * y), t];
+  }
   function segD(la, lo, a, b) {
     var k = Math.cos(la * Math.PI / 180) * 111320, M = 110540;
     var ax = (a[0] - lo) * k, ay = (a[1] - la) * M, bx = (b[0] - lo) * k, by = (b[1] - la) * M;
@@ -485,9 +511,9 @@
     if (gh != null && !isNaN(gh) && spd > 1) st.carH = gh;
     else if (st.prev && distM(st.prev[0], st.prev[1], la, lo) > 5) st.carH = bearing(st.prev[0], st.prev[1], la, lo);
     if (!st.prev || distM(st.prev[0], st.prev[1], la, lo) > 5) st.prev = [la, lo];
-    carMarker(la, lo); camera(la, lo, true);
     /* v4.5 갈림길 넘기기: 경로 위 진행 위치가 갈림길을 10m 넘게 지나면 다음으로 (예전: 갈림길 25m 안에 GPS가 찍혀야만 → 고속에서 놓쳐 안내가 멈추던 문제) */
-    trim(la, lo);
+    var tr = trim(la, lo, spd), cp = tr.snap || [la, lo];   /* v6.8 경로 가까이면 차를 경로 위에 */
+    carMarker(cp[0], cp[1]); camera(cp[0], cp[1], true);
     while (st.idx < st.steps.length - 1 && st.pg > st.cum[st.steps[st.idx].si] + 10) st.idx++;
     var end = st.end, left = distM(la, lo, end.lat, end.lng);
     if (left < 30) { if (!st.said.arr) { st.said.arr = 1; say('목적지 근처에 도착했습니다. 안내를 마칩니다.'); } bar(null, true); return; }

@@ -844,3 +844,43 @@ body.nav-mode .osm-bar { display: none; }
 .fab.gift { position: relative; }
 .beta-b { position: absolute; top: -5px; right: -6px; font-style: normal; font-size: 9px; font-weight: 800; line-height: 13px; padding: 0 4px; border-radius: 7px; background: #7048e8; color: #fff; letter-spacing: .2px; }
 .beta-t { font-style: normal; font-size: 10px; font-weight: 800; padding: 0 5px; border-radius: 7px; background: #7048e8; color: #fff; vertical-align: 1px; }
+
+/* ═════════ v6.8 ═════════ */
+/* 5. 핀 아래 주소 등 글자: 흰 테두리 얇게(1.6px → 1px) — 축소했을 때 뭉쳐 보이지 않게 */
+.maplibregl-marker.pin-wrap .pin-label, .ap-bot {
+  text-shadow: -1px 0 #fff, 1px 0 #fff, 0 -1px #fff, 0 1px #fff, -.7px -.7px 0 #fff, .7px -.7px 0 #fff, -.7px .7px 0 #fff, .7px .7px 0 #fff; }
+/* 8. 위치정보 공공기관 이름·거리 = 누르면 지도로 */
+.pi-go { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: #1c4a8a; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.pi-go i { font-style: normal; font-size: 11px; color: #1c7ed6; white-space: nowrap; text-decoration: none; display: inline-block; }
+/* 9. 날씨: 지도 왼쪽 위 작은 표시 + 날씨 창 */
+.wx-chip { position: fixed; z-index: 15; left: 10px; top: calc(66px + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 62vw;
+  border: 1px solid rgba(0,0,0,.08); background: rgba(255,255,255,.94); border-radius: 18px; padding: 4px 10px 4px 7px; box-shadow: 0 1px 6px rgba(0,0,0,.22); font: inherit; color: var(--ink); cursor: pointer; }
+.wx-chip .wx-i { font-size: 19px; line-height: 1; }
+.wx-chip b { font-size: 16px; font-weight: 900; letter-spacing: -.02em; }
+.wx-chip small { font-size: 11.5px; font-weight: 700; color: var(--soft); }
+.wx-chip.mc::after { content: "지도"; font-size: 9px; color: #868e96; border: 1px solid #ced4da; border-radius: 5px; padding: 0 3px; }
+.wx-chip em, .wx-now em, .wx-d em { font-style: normal; }
+.hi { color: #e03131; } .lo { color: #1c7ed6; }
+.wx-t { font-style: normal; font-size: 10.5px; font-weight: 800; color: #fff; border-radius: 6px; padding: 1px 5px; }
+.wx-t.rn { background: #1c7ed6; } .wx-t.sn { background: #5f3dc4; } .wx-t.wd { background: #e8590c; }
+body.nav-mode .wx-chip, body.sr-open .wx-chip, body.lp-open .wx-chip { display: none; }
+.wx-where { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+.wx-now { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.wx-big { font-size: 46px; line-height: 1; }
+.wx-tmp { font-size: 34px; font-weight: 900; letter-spacing: -.03em; }
+.wx-hl { font-size: 13px; color: var(--soft); margin-top: 2px; }
+.wx-kv th { width: 52px; }
+.wx-warn { background: #fff4e6; border: 1px solid #ffd8a8; color: #a14a00; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; margin: 8px 0; line-height: 1.5; }
+.wx-hrs { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+.wx-h { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: #f6f8fa; border-radius: 10px; padding: 6px 2px; }
+.wx-h.d0 { border-left: 2px solid #adb5bd; }
+.wx-h small { font-size: 11px; color: var(--soft); font-weight: 700; }
+.wx-h span { font-size: 20px; line-height: 1.1; }
+.wx-h b { font-size: 14px; }
+.wx-h .p { font-style: normal; font-size: 10.5px; color: #1c7ed6; font-weight: 700; }
+.wx-h .p.lo { color: #adb5bd; } .wx-h .p.hi { color: #fff; background: #1c7ed6; border-radius: 5px; padding: 0 3px; }
+.wx-h .w { font-style: normal; font-size: 10px; color: #e8590c; font-weight: 800; }
+.wx-d { display: grid; grid-template-columns: 86px 1fr 46px 78px; align-items: center; gap: 4px; padding: 7px 0; border-bottom: 1px solid #eef1ef; font-size: 13px; }
+.wx-d b { font-size: 13px; } .wx-d > em { color: #1c7ed6; font-size: 12px; font-weight: 700; }
+.wx-d i { font-style: normal; text-align: right; font-weight: 800; }
+.wx-d small { grid-column: 2 / -1; font-size: 11.5px; color: #e8590c; font-weight: 700; margin-top: -2px; }

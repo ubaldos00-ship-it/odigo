@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v6.7';
+  var APP_VERSION = 'v6.8';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -2279,7 +2279,7 @@
   }
 
   /* 주변정보·레이어·안전 연락 모듈이 쓰는 공용 기능 */
-  window.OdigoApp = { search: function (q) { return searchPlaces(q); }, map: map, stopLocate: function () { if (locMode !== 'off' || meMarker) stopAll(); }, openNav: openNav, openSheet: openSheet, closeSheet: closeSheet, toast: toast, regionOf: regionOf,
+  window.OdigoApp = { search: function (q) { return searchPlaces(q); }, showPlace: function (r) { closeSheet(); showCandidate(r); },   /* v6.8 위치정보 공공기관 → 지도 핀·길찾기 */ map: map, stopLocate: function () { if (locMode !== 'off' || meMarker) stopAll(); }, openNav: openNav, openSheet: openSheet, closeSheet: closeSheet, toast: toast, regionOf: regionOf,
     ensureKakao: ensureKakao, reverseGeocode: reverseGeocode, addrDetail: addrDetail, showSharedPin: showSharedPin,
     setPinLabels: setPinLabels, mapAppBtns: mapAppBtns, copyBtn: copyBtn, pwBox: pwBox, pwGet: pwGet, dispName: dispName, openAppOrWeb: openAppOrWeb, pinVars: pinVars, openPinSettings: function () { if (db.profile) openPinSettings(); else openProfile(true); },
     getProfile: function () { return db.profile; }, openSite: function (id, o) { openSite(id, o); },

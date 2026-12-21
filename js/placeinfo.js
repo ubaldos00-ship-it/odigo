@@ -47,7 +47,7 @@
         var nm = String(x.place_name || '').trim();
         if (seen[x.id] || !o.ok.test(nm) || (o.no && o.no.test(nm))) return;
         seen[x.id] = 1;
-        all.push({ name: nm, tel: x.phone || '', d: +x.distance || 0, mine: !!own && nm.replace(/\s+/g, '').indexOf(own) === 0 });
+        all.push({ name: nm, tel: x.phone || '', d: +x.distance || 0, mine: !!own && nm.replace(/\s+/g, '').indexOf(own) === 0, lat: +x.y, lng: +x.x, addr: x.road_address_name || x.address_name || '' });
       }); });
       all.sort(function (a, b) { return (b.mine - a.mine) || a.d - b.d; });
       return all.slice(0, o.n);
@@ -156,13 +156,22 @@
     }).then(function (rs) {
       if (!alive()) return;
       if (!rs) { $('piOff').innerHTML = '<p class="muted">카카오 검색에 연결하지 못했습니다.</p>'; return; }
+      var offs = [];
       $('piOff').innerHTML = rs.map(function (r) {
         if (!r.l.length) return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span class="muted">' + (r.of.bySgg ? '찾지 못함' : '20km 안에서 찾지 못함') + '</span></div>';
         return r.l.map(function (x) {
-          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b><span>' + esc(x.name) + ' <small class="muted">' + (x.d ? dist(x.d) : '') + (x.mine ? (x.d ? ' · ' : '') + '관할' : '') + '</small></span>' +
+          /* v6.8 이름·거리를 누르면 지도에서 그 기관 위치로 이동(핀 팝업의 🚗 길찾기로 바로 안내) */
+          var i = offs.push(x) - 1, go = isFinite(x.lat) && isFinite(x.lng);
+          return '<div class="pi-off"><b>' + esc(r.of.ko) + '</b>' + (go ? '<button type="button" class="pi-go" data-off="' + i + '">' : '<span>') + esc(x.name) + ' <small class="muted">' + (x.d ? dist(x.d) : '') + (x.mine ? (x.d ? ' · ' : '') + '관할' : '') + '</small>' + (go ? ' <i>📍지도</i></button>' : '</span>') +
             (x.tel ? '<a class="pi-tel" href="tel:' + esc(x.tel.replace(/[^\d+]/g, '')) + '">📞 ' + esc(x.tel) + '</a>' : '<span class="muted">번호 없음</span>') + '</div>';
         }).join('');
       }).join('');
+      $('piOff').querySelectorAll('[data-off]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var x = offs[+b.getAttribute('data-off')]; if (!x) return;
+          if (app.showPlace) app.showPlace({ kind: '장소', name: x.name, addr: x.addr, lat: x.lat, lng: x.lng });
+        });
+      });
     });
   }
 
