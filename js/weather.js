@@ -1,4 +1,4 @@
-/* 어디고 v6.8 — 날씨
+/* 어디고 v6.8 — 날씨 (v6.9 날씨 창 맨 위 아이콘 버튼)
    · 지도 왼쪽 위 작은 표시: 현재 위치(못 받으면 지도 가운데)의 지금 기온·날씨 아이콘·오늘 최고/최저, 비·눈·강풍이면 표시
    · 누르면 날씨 창: 지금(체감·습도·바람·구름), 오늘·내일 시간별(48시간), 7일 예보, 기상청 위성·레이더 바로가기
    · 자료: Open-Meteo 예보 API(키 없음·무료, 여러 수치예보 모델을 합친 값) — 좌표만 보냄(이름·기록은 보내지 않음)
@@ -151,7 +151,11 @@
         (ex.length ? '<small>' + ex.join(' · ') + '</small>' : '') + '</div>';
     }).join('');
     el.innerHTML =
-      '<p class="wx-where" id="wxWhere">' + (pos.name ? '🏁 ' + esc(pos.name) : pos.gps ? '📍 현재 위치' : '🗺️ 지도 가운데') + ' <small class="muted">(' + pos.lat.toFixed(3) + ', ' + pos.lng.toFixed(3) + ')</small></p>' +
+      /* v6.9 주소 옆에 🗺️ 지도 가운데 · 📍 현재 위치 · ↻ 새로 고침 (아이콘 버튼, 예전엔 창 아래쪽) */
+      '<div class="wx-top"><p class="wx-where" id="wxWhere">' + (pos.name ? '🏁 ' + esc(pos.name) : pos.gps ? '📍 현재 위치' : '🗺️ 지도 가운데') + ' <small class="muted">(' + pos.lat.toFixed(3) + ', ' + pos.lng.toFixed(3) + ')</small></p>' +
+        '<span class="wx-ibs"><button type="button" class="wx-ib" id="wxMc" title="지도 가운데 날씨" aria-label="지도 가운데 날씨">🗺️</button>' +
+        '<button type="button" class="wx-ib" id="wxMe" title="현재 위치 날씨" aria-label="현재 위치 날씨">📍</button>' +
+        '<button type="button" class="wx-ib" id="wxRe" title="새로 고침" aria-label="새로 고침">↻</button></span></div>' +
       '<div class="wx-now"><span class="wx-big">' + w[0] + '</span><div><b class="wx-tmp">' + r0(c.temperature_2m) + '°</b> <span>' + w[1] + '</span>' +
         '<div class="wx-hl">최고 <em class="hi">' + r0(dl.temperature_2m_max[0]) + '°</em> · 최저 <em class="lo">' + r0(dl.temperature_2m_min[0]) + '°</em> · 체감 ' + r0(c.apparent_temperature) + '°</div></div></div>' +
       '<table class="kv wx-kv"><tr><th>바람</th><td>' + dirKo(c.wind_direction_10m) + ' ' + r1(c.wind_speed_10m) + 'm/s <small class="muted">(순간 ' + r1(c.wind_gusts_10m) + ')</small></td></tr>' +
@@ -161,16 +165,27 @@
       (warn.length ? '<div class="wx-warn">' + warn.map(esc).join('<br>') + '</div>' : '') +
       '<h4 class="pi-h">시간별 <small class="muted">(옆으로 밀기 · ☂ 비 올 확률)</small></h4><div class="wx-hrs">' + hrs + '</div>' +
       '<h4 class="pi-h">7일 예보</h4><div class="wx-days">' + days + '</div>' +
-      '<div class="row"><button class="btn sm" id="wxMc">🗺️ 지도 가운데 날씨</button><button class="btn sm" id="wxMe">📍 현재 위치 날씨</button><button class="btn sm" id="wxRe">↻ 새로 고침</button></div>' +
+      /* v6.9 장기 예보: 누를 때만 받음 (8~16일 일별 + 3개월 주별 경향) */
+      '<button type="button" class="btn full wx-longb" id="wxLong">📅 장기 예보 보기 (16일 · 3개월)</button><div id="wxLongOut"></div>' +
       '<h4 class="pi-h">기상청 바로가기</h4><div class="row">' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/image/sat/gk2a.do">🛰️ 위성 영상</button>' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/image/radar.do">📡 레이더(비구름)</button>' +
-        '<button class="btn sm" data-wl="https://www.weather.go.kr/w/special-report/overall.do">⚠️ 특보</button></div>' +
+        '<button class="btn sm" data-wl="https://www.weather.go.kr/w/special-report/overall.do">⚠️ 특보</button>' +
+        '<button class="btn sm" data-wl="https://www.weather.go.kr/w/weather/forecast/mid-term.do">📆 중기예보</button></div>' +
       '<div class="src">예보 자료 Open-Meteo(여러 기관 수치예보 모델 종합) · 기상청 동네예보와 몇 도 다를 수 있음 · ' + new Date(Date.now()).toTimeString().slice(0, 5) + ' 조회</div>';
     if (app0() && !pos.name) app0().reverseGeocode(pos.lat, pos.lng).then(function (a) { var x = body.querySelector('#wxWhere'); if (a && x) x.innerHTML = (pos.gps ? '📍 ' : '🗺️ ') + esc(a) + ' <small class="muted">' + (pos.gps ? '현재 위치' : '지도 가운데') + '</small>'; }, function () {});
     body.querySelector('#wxMc').addEventListener('click', function () { var m = A().map.getCenter(); openSheet({ lat: m.lat, lng: m.lng, gps: false }); });
     body.querySelector('#wxMe').addEventListener('click', function () { el.innerHTML = '<p class="muted">현재 위치 확인 중…</p>'; where().then(function (p2) { if (p2) load(p2.lat, p2.lng).then(function (d2) { render(body, p2, d2); }); }); });
     body.querySelector('#wxRe').addEventListener('click', function () { el.innerHTML = '<p class="muted">새로 받는 중…</p>'; load(pos.lat, pos.lng, true).then(function (d2) { render(body, pos, d2); if (pos.gps) { cur = { lat: pos.lat, lng: pos.lng, gps: true, d: d2 }; if (chip) chip.innerHTML = chipHtml(d2); } }); });
+    var lb = body.querySelector('#wxLong');
+    lb.addEventListener('click', function () {
+      var out = body.querySelector('#wxLongOut');
+      if (lb.dataset.open) { out.innerHTML = ''; delete lb.dataset.open; lb.textContent = '📅 장기 예보 보기 (16일 · 3개월)'; return; }
+      lb.dataset.open = '1'; lb.textContent = '📅 장기 예보 접기';
+      out.innerHTML = '<p class="muted">장기 예보를 받는 중… (3개월 자료는 몇 초 걸림)</p>';
+      loadLong(pos.lat, pos.lng).then(function (L) { if (lb.dataset.open) out.innerHTML = longHtml(L); },
+        function () { out.innerHTML = '<p class="muted">장기 예보를 불러오지 못했습니다 (인터넷 확인).</p>'; });
+    });
     body.querySelectorAll('[data-wl]').forEach(function (b) { b.addEventListener('click', function () { window.open(b.getAttribute('data-wl'), '_blank', 'noopener'); }); });
   }
   function app0() { return A() && A().reverseGeocode ? A() : null; }
@@ -182,6 +197,61 @@
     clearInterval(timer); timer = setInterval(function () { refresh(false); }, TTL);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && (!cur || Date.now() - (cache[Math.round(cur.lat / CELL) + '_' + Math.round(cur.lng / CELL)] || { at: 0 }).at > TTL)) refresh(false); });
   }
+  /* ───── v6.9 장기 예보 ─────
+     · 8~16일: Open-Meteo 예보(16일) 일별
+     · 17일~3개월: Open-Meteo 계절 예보(ECMWF SEAS5, 51개 앙상블) → 주별 평균 최고·최저, 강수량 합, 비 오는 날 수(1mm 넘는 날, 앙상블 평균)
+     · 같은 곳(약 5km 칸) 6시간 보관 */
+  var longCache = {};
+  function loadLong(lat, lng) {
+    var k = Math.round(lat / CELL) + '_' + Math.round(lng / CELL), c = longCache[k];
+    if (c && Date.now() - c.at < 6 * 3600e3) return Promise.resolve(c.d);
+    var ll = '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) + '&timezone=Asia%2FSeoul';
+    var a = fetch(API + ll + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_gusts_10m_max&forecast_days=16&wind_speed_unit=ms')
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); });
+    var b = fetch('https://seasonal-api.open-meteo.com/v1/seasonal' + ll + '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=92')
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return null; });   /* 3개월은 실패해도 16일은 보여 줌 */
+    return Promise.all([a, b]).then(function (x) { var d = { f: x[0].daily, s: x[1] && x[1].daily }; longCache[k] = { at: Date.now(), d: d }; return d; });
+  }
+  function memMean(dl, base, i) {
+    var sum = 0, n = 0;
+    Object.keys(dl).forEach(function (key) { if (key === base || key.indexOf(base + '_member') === 0) { var v = dl[key][i]; if (v != null && !isNaN(v)) { sum += v; n++; } } });
+    return n ? sum / n : null;
+  }
+  function wetDays(dl, from, to) {   /* 앙상블 멤버마다 1mm 넘는 날 수 → 평균 */
+    var keys = Object.keys(dl).filter(function (key) { return key === 'precipitation_sum' || key.indexOf('precipitation_sum_member') === 0; }), tot = 0, n = 0;
+    keys.forEach(function (key) { var c = 0, ok = false; for (var i = from; i < to; i++) { var v = dl[key][i]; if (v != null) { ok = true; if (v >= 1) c++; } } if (ok) { tot += c; n++; } });
+    return n ? tot / n : null;
+  }
+  function md(t) { return (+t.slice(5, 7)) + '/' + (+t.slice(8, 10)); }
+  function wdKo(t) { return '일월화수목금토'.charAt(new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10))).getUTCDay()); }
+  function longHtml(L) {
+    var f = L.f, out = '<h4 class="pi-h">8~16일 <small class="muted">(일별 · 멀수록 덜 정확)</small></h4><div class="wx-days">';
+    for (var k = 7; k < f.time.length; k++) {
+      if (f.temperature_2m_max[k] == null) continue;
+      var w = wx(f.weather_code[k], 1), ex = [];
+      if ((f.snowfall_sum[k] || 0) > 0) ex.push('눈 ' + r1(f.snowfall_sum[k]) + 'cm'); else if ((f.precipitation_sum[k] || 0) >= 0.5) ex.push('비 ' + r1(f.precipitation_sum[k]) + 'mm');
+      if ((f.wind_gusts_10m_max[k] || 0) >= 14) ex.push('강풍 ' + r0(f.wind_gusts_10m_max[k]) + 'm/s');
+      out += '<div class="wx-d"><b>' + md(f.time[k]) + ' (' + wdKo(f.time[k]) + ')</b><span>' + w[0] + ' ' + w[1] + '</span><em>☂' + r0(f.precipitation_probability_max[k]) + '%</em>' +
+        '<i><em class="lo">' + r0(f.temperature_2m_min[k]) + '°</em> / <em class="hi">' + r0(f.temperature_2m_max[k]) + '°</em></i>' + (ex.length ? '<small>' + ex.join(' · ') + '</small>' : '') + '</div>';
+    }
+    out += '</div>';
+    var s = L.s;
+    if (!s || !s.time) return out + '<p class="muted">3개월 경향은 지금 불러오지 못했습니다.</p>';
+    /* 17일째부터 7일씩 묶음 */
+    var start = Math.max(0, s.time.indexOf(f.time[f.time.length - 1]) + 1); if (start <= 0) start = 16;
+    out += '<h4 class="pi-h">3개월 경향 <small class="muted">(주별 평균 · 계절 예보)</small></h4><div class="wx-wk"><div class="wx-wr wx-wh"><b>기간</b><span>최저 / 최고</span><span>비 오는 날</span><span>강수량</span></div>';
+    for (var i = start; i + 4 <= s.time.length; i += 7) {
+      var e = Math.min(s.time.length, i + 7), hi = 0, lo = 0, pr = 0, n = 0;
+      for (var j = i; j < e; j++) { var a = memMean(s, 'temperature_2m_max', j), b = memMean(s, 'temperature_2m_min', j), p = memMean(s, 'precipitation_sum', j); if (a != null && b != null) { hi += a; lo += b; pr += p || 0; n++; } }
+      if (!n) continue;
+      var wd = wetDays(s, i, e);
+      out += '<div class="wx-wr"><b>' + md(s.time[i]) + '~' + md(s.time[e - 1]) + '</b><span><em class="lo">' + r0(lo / n) + '°</em> / <em class="hi">' + r0(hi / n) + '°</em></span>' +
+        '<span>' + (wd == null ? '—' : (Math.round(wd * 10) / 10) + '일') + '</span><span>' + r0(pr) + 'mm</span></div>';
+    }
+    out += '</div><p class="pi-note">3개월 경향은 유럽중기예보센터(ECMWF) 계절 예보 51개 결과의 평균입니다. 날짜별 날씨가 아니라 「평년보다 춥다·비가 많다」 같은 경향만 참고하세요. 공식 장기예보(1개월·3개월 전망)는 기상청 날씨누리에서 확인하세요.</p>';
+    return out;
+  }
+
   /* v6.8 출장 가는 곳 날씨: 짧은 한 줄(조사구 카드·길찾기·출장 창) — at(밀리초)이 있으면 그 시각(도착 예정) 날씨 */
   function brief(lat, lng, at) {
     return load(+lat, +lng).then(function (d) {

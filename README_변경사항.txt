@@ -1,11 +1,6 @@
-어디고 v6.8 (2026-12-22) — 바뀐 파일만 (README는 올리지 않음)
-저장소 odigo에 폴더 구조 그대로 올리기:
-  index.html
-  css/odigo.css
-  js/nearby.js     교통 CCTV·CCTV 설치 위치 묶음 = 낱개 아이콘+개수, 교통상황 5분 갱신
-  js/nav.js        경로 바로 계산, 안내문 바로잡음, 차를 경로 위에
-  js/safety.js     출장 창 조사구 목록 고르기
-  js/placeinfo.js  공공기관 누르면 지도로
-  js/odigo.js      버전, showPlace
-  js/weather.js    (새 파일) 날씨
-  js/weather.js    + 출장 가는 곳 날씨(조사구 카드·길찾기 도착 시각·출장 창·핀 팝업 🌤 날씨)
+어디고 v6.9 (2026-12-22) — README는 올리지 않음
+v6.8을 아직 안 올렸으면 이 8개를 그대로 올리면 v6.8 내용까지 함께 들어갑니다.
+  index.html, css/odigo.css, js/nearby.js, js/nav.js, js/safety.js, js/placeinfo.js, js/odigo.js, js/weather.js
+v6.9에서 바뀐 것: 날씨 창 맨 위 주소 옆 🗺️ 지도 가운데 · 📍 현재 위치 · ↻ 새로 고침 아이콘 버튼
+  (v6.8 대비 바뀐 파일: index.html, css/odigo.css, js/odigo.js, js/weather.js)
+v6.9 추가: 날씨 창 📅 장기 예보 버튼(8~16일 일별 + 3개월 주별 경향), 📆 중기예보 바로가기

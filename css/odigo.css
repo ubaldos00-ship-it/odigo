@@ -891,3 +891,16 @@ body.nav-mode .wx-chip, body.sr-open .wx-chip, body.lp-open .wx-chip { display: 
 .wx-line b { font-size: 15px; font-weight: 900; }
 .wx-line small { color: var(--soft); font-weight: 700; } .wx-line em { font-style: normal; }
 .wx-line .wx-more { margin-left: auto; font-size: 18px; color: #1c7ed6; font-weight: 800; }
+
+/* ═════════ v6.9 날씨 창 맨 위: 주소 + 아이콘 버튼 ═════════ */
+.wx-top { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.wx-top .wx-where { flex: 1; min-width: 0; margin: 0; }
+.wx-ibs { display: flex; gap: 6px; flex: none; }
+.wx-ib { width: 38px; height: 38px; border: 1.5px solid var(--line); background: #fff; border-radius: 10px; font-size: 18px; line-height: 1; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #1c4a8a; font-weight: 900; }
+.wx-ib:active { background: #eef6ff; }
+/* v6.9 장기 예보 */
+.wx-longb { margin-top: 10px; }
+.wx-wk { font-size: 13px; }
+.wx-wr { display: grid; grid-template-columns: 1.2fr 1fr .8fr .8fr; gap: 4px; padding: 7px 0; border-bottom: 1px solid #eef1ef; align-items: center; }
+.wx-wr span { text-align: right; font-weight: 700; } .wx-wr em { font-style: normal; }
+.wx-wh { font-size: 11.5px; color: var(--soft); } .wx-wh b, .wx-wh span { font-weight: 700; }
