@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v7.1';
+  var APP_VERSION = 'v7.2';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -1391,6 +1391,7 @@
         '<button class="btn" data-act="visit">✔ 방문 기록(메모)</button>' +
       '</div>' +
       '<div id="svCard"></div>' +
+      '<div id="phCard"></div>' +   /* v7.2 이 조사구 사진 */
       (s.division === 'agri' && (s.type === 'livecost' || s.type === 'livestock') ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/dudang/" target="_blank" rel="noopener">🐄 두당 열기 (새 창)</a></div>' : '') +
       (s.division === 'agri' && s.type === 'prod' ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/home/" target="_blank" rel="noopener">🌾 텐아르 열기 (새 창)</a></div>' : '') +
       '<div id="wxCard"></div>' +   /* v6.8 조사구 날씨 */
@@ -1421,7 +1422,7 @@
     on('jibun', function () { startPickJibun(s); });
     on('pinset', function () { openPinSettings(s.division, { focus: styleKey(s.division, s.type) }); });
     on('del', function () {
-      if (!confirm('「' + dispName(s) + '」을(를) 삭제할까요? 방문 기록과 조사표도 함께 지워집니다.')) return;
+      if (!confirm('「' + dispName(s) + '」을(를) 삭제할까요? 방문 기록과 조사표도 함께 지워집니다.' + (window.PM && PM.hasSite && PM.hasSite(s.id) ? ' 사진 ' + PM.hasSite(s.id) + '장은 지우지 않고 연결만 끊습니다.' : ''))) return;
       deleteSite(s.id); closeSheet(); toast('삭제했습니다');
     });
     body.querySelectorAll('[data-prod]').forEach(function (b) { b.addEventListener('click', function () { var p = findSite(b.getAttribute('data-prod')); if (p) { openSite(p.id); flyToVisible(p, map.getZoom()); } }); });
@@ -1443,6 +1444,7 @@
       b.addEventListener('click', function () { var k = +b.getAttribute('data-jdel'); if (!confirm((s.jibuns[k] || {}).jibun + ' 필지를 지울까요?')) return; s.jibuns.splice(k, 1); touch(s); persist(); openSite(s.id, { refresh: true }); });
     });
     bindGifts(body, s);
+    if (window.PM && PM.mountSite) PM.mountSite(body.querySelector('#phCard'), s.id);
     if (window.OdigoSurvey) OdigoSurvey.mountCard(body.querySelector('#svCard'), s);   /* v5.1 조사표 상자 */
   }
   function bindGifts(body, s) {
