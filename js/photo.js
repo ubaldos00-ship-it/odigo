@@ -1,6 +1,7 @@
-/* 어디고 v6.7 (2026-12-21) 사진 관리 — 텐아르 지도(map_libre v283) PhotoMod를 그대로 옮김
+/* 어디고 v7.1 (2026-12-23) 작물별 → 분류별(조사구 전경·답례품 우편함·응답자 …). 분류는 새 칸 cat에 저장하고 텐아르의 작물(crop) 값은 건드리지 않음
+   어디고 v6.7 (2026-12-21) 사진 관리 — 텐아르 지도(map_libre v283) PhotoMod를 그대로 옮김
    · 사진 저장소 = 이 기기 브라우저 IndexedDB 「tenarPhotoDB」 → 같은 주소(ubaldos00-ship-it.github.io)의 텐아르와 같은 사진을 함께 봄
-   · 사진의 GPS(EXIF)로 찍은 곳을 지도에 표시, 지역·작물·전체 목록, 뷰어·수정·삭제·백업
+   · 사진의 GPS(EXIF)로 찍은 곳을 지도에 표시, 지역·분류·전체 목록, 뷰어·수정·삭제·백업
    · 어디고 연결: 지도 = OdigoApp.map, 알림 = OdigoApp.toast, 주소 = OdigoApp.addrDetail(카카오) */
 (function(){
   function _odm(){ return (window.OdigoApp && OdigoApp.map) || null; }
@@ -13,32 +14,16 @@
 try{
   /* ---------- 상수 ---------- */
   var VK='00EB5BC0-22B4-3B7E-89D1-341699F7CE05', VD='ubaldos00-ship-it.github.io';
-  var CROPS=['논벼','마늘','양파','감자','가을배추','가을무','총각무','콩','겉보리','쌀보리','밀','사과','배','고추','참깨','고구마','가을감자','노지봄무','시설봄무','노지봄배추','시설봄배추','기타','미분류'];
-  var PTYPES=['농작물','농경지','풍경','조사 현장','기타'];
-  var TARGETS=['작물 전체','잎','줄기','꽃','열매','뿌리','생육 상태','병해충·피해','기타'];
+  /* v7.1 어디고 사진 분류. id가 저장되는 값 → 이름(name)은 바꿔도 되고 id는 바꾸지 말 것 */
+  var CATS=[
+    {id:'site',name:'조사구 전경',e:'🏞️'},{id:'gate',name:'입구·진입로',e:'🚪'},{id:'mailbox',name:'답례품 우편함',e:'📬'},
+    {id:'person',name:'응답자',e:'🙋'},{id:'absent',name:'부재중 안내문',e:'📝'},{id:'change',name:'변동(폐업·철거·공사)',e:'🏚️'},{id:'etc',name:'기타',e:'📦'}];
+  var CAT_CROP={id:'crop',name:'작물(텐아르)',e:'🌾'}, CAT_NONE={id:'none',name:'미분류',e:'❔'};
+  /* 분류가 없는 사진: 텐아르에서 작물을 고른 사진은 「작물(텐아르)」, 나머지는 「미분류」 */
+  function catOf(p){ for(var i=0;i<CATS.length;i++) if(CATS[i].id===p.cat) return CATS[i]; return p.crop&&p.crop!=='미분류'?CAT_CROP:CAT_NONE; }
+  function catTxt(p){ var c=catOf(p); return c.e+' '+(c===CAT_CROP?p.crop:c.name); }
+  function catOpts(p){ var c=catOf(p); return (c===CAT_CROP||c===CAT_NONE?'<option value="" selected>'+esc(catTxt(p))+'</option>':'<option value="">(분류 비움)</option>')+CATS.map(function(x){return '<option value="'+x.id+'"'+(x===c?' selected':'')+'>'+x.e+' '+x.name+'</option>';}).join(''); }
   var LAYER_KEY='pm_layer_on';
-  /* [v258] 작물분류표(2026 농업면적조사) 기반 — 대분류>소분류>작물명(부호). 사진 작물 선택용 */
-  var CROP_DB=[
-    ['식량작물','미곡','논벼','11126'],['식량작물','미곡','밭벼','11207'],
-    ['식량작물','맥류','겉보리','12106'],['식량작물','맥류','맥주보리','12203'],['식량작물','맥류','쌀보리','12301'],['식량작물','맥류','밀','12408'],
-    ['식량작물','두류','콩','13129'],['식량작물','두류','팥','13226'],['식량작물','두류','녹두','13323'],['식량작물','두류','기타두류','13927'],
-    ['식량작물','잡곡','옥수수','14371'],['식량작물','잡곡','메밀','14427'],['식량작물','잡곡','기타잡곡','14907'],
-    ['식량작물','서류','고구마','15105'],['식량작물','서류','봄감자','15211'],['식량작물','서류','고랭지감자','15229'],['식량작물','서류','가을감자','15237'],
-    ['채소류','엽채류','고랭지배추','21121'],['채소류','엽채류','가을배추','21130'],['채소류','엽채류','겨울배추','21140'],['채소류','엽채류','봄배추','21150'],['채소류','엽채류','기타배추','21160'],['채소류','엽채류','양배추','21202'],['채소류','엽채류','시금치','21300'],['채소류','엽채류','상추','21407'],
-    ['채소류','과채류','수박','22101'],['채소류','과채류','참외','22209'],['채소류','과채류','오이','22306'],['채소류','과채류','호박','22411'],['채소류','과채류','딸기','22608'],['채소류','과채류','토마토','h2250'],['채소류','과채류','방울토마토','h2252'],
-    ['채소류','근채류','고랭지무','23124'],['채소류','근채류','가을무','23132'],['채소류','근채류','총각무','23141'],['채소류','근채류','겨울무','23152'],['채소류','근채류','봄무','23163'],['채소류','근채류','기타무','23174'],['채소류','근채류','당근','23205'],
-    ['채소류','조미채소','고추','24121'],['채소류','조미채소','마늘(한지형)','24236'],['채소류','조미채소','마늘(난지형)','24244'],['채소류','조미채소','양파(조생종)','24333'],['채소류','조미채소','양파(중만생종)','24341'],['채소류','조미채소','대파','24410'],['채소류','조미채소','쪽파','24420'],['채소류','조미채소','생강','24503'],
-    ['채소류','기타채소','기타채소','25003'],['채소류','양채류','양채류','26000'],
-    ['특용·약용작물','유지작물','참깨','31330'],['특용·약용작물','유지작물','들깨','31429'],['특용·약용작물','유지작물','땅콩','31500'],
-    ['특용·약용작물','약용작물','약용작물','32107'],['특용·약용작물','특용작물','특용작물','33990'],
-    ['과수','과수','사과','41000'],['과수','과수','배','42000'],['과수','과수','복숭아','43000'],['과수','과수','포도','44000'],['과수','과수','감귤','45000'],['과수','과수','단감','46200'],['과수','과수','떫은감','46100'],['과수','과수','자두','47000'],['과수','과수','매실','4a000'],['과수','과수','유자','4b000'],['과수','과수','기타과수','49000'],
-    ['기타작물','기타작물','사료작물','72109'],['기타작물','기타작물','인삼','73113'],['기타작물','기타작물','담배','73121'],['기타작물','기타작물','화훼','75000'],['기타작물','기타작물','기타작물','79990'],
-    ['기타','기타','미분류','']
-  ];
-  var CHO=['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
-  function choseong(str){ var o=''; for(var i=0;i<str.length;i++){ var c=str.charCodeAt(i); if(c>=0xAC00&&c<=0xD7A3){ o+=CHO[Math.floor((c-0xAC00)/588)]; } else o+=str[i]; } return o; }
-  function cropMatch(q){ q=(q||'').trim(); if(!q) return CROP_DB; var isCho=/^[ㄱ-ㅎ]+$/.test(q);
-    return CROP_DB.filter(function(r){ var nm=r[2]; if(isCho) return choseong(nm).indexOf(q)>=0; return nm.indexOf(q)>=0||r[0].indexOf(q)>=0||r[1].indexOf(q)>=0; }); }
 
   /* ---------- IndexedDB (공유 tenarPhotoDB) ---------- */
   var DB_NAME='tenarPhotoDB', DB_VER=1, _db=null;
@@ -117,7 +102,7 @@ try{
 
   /* ---------- 상태 ---------- */
   var _map=null, pmPhotos=[], pmMarkers=[], layerOn=(localStorage.getItem(LAYER_KEY)!=='0'), pendPick=null;   /* [v260] 기본 ON — 전 지도에 사진 항상 표시(명시적 OFF만 숨김) */
-  var vwList=[], vwIdx=0, pmFilter={crop:'',year:'',hasGps:'',ptype:''}, pmRF={sido:'',sigungu:'',emd:''}, _editId=null;
+  var vwList=[], vwIdx=0, pmFilter={cat:'',year:'',hasGps:'',ptype:''}, pmRF={sido:'',sigungu:'',emd:''}, _editId=null;
   var _selMode=false, _selIds={}, _gridReopen=null;   /* [v262] 사진관리 다중선택 */
   function uniqSort(arr){ var s=[],m={}; arr.forEach(function(x){ x=x||''; if(x&&!m[x]){m[x]=1;s.push(x);} }); return s.sort(); }
 
@@ -234,7 +219,7 @@ try{
       pmMarkers.push(new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([+rep.lon,+rep.lat]).addTo(_map)); });
   }
   function pmFiltered(){ return pmPhotos.filter(function(p){
-    if(pmFilter.crop&&p.crop!==pmFilter.crop) return false;
+    if(pmFilter.cat&&catOf(p).id!==pmFilter.cat) return false;
     if(pmFilter.ptype&&p.ptype!==pmFilter.ptype) return false;
     if(pmFilter.hasGps==='1'&&!p.hasGps) return false;
     if(pmFilter.hasGps==='0'&&p.hasGps) return false;
@@ -289,12 +274,10 @@ try{
           return videoThumb(file).then(function(tb){ rec.thumbBlob=tb; rec.previewBlob=null; if(tb)rec.thumbURL=URL.createObjectURL(tb); return rec; }); }
         return loadImg(file).then(function(o){ var or=(rec.exif&&rec.exif.orientation)||1; return Promise.all([cvBlob(drawScaled(o.img,200,or),.72),cvBlob(drawScaled(o.img,4096,or),.85)]).then(function(bl){ URL.revokeObjectURL(o.url); rec.thumbBlob=bl[0];rec.previewBlob=bl[1];rec.thumbURL=URL.createObjectURL(bl[0]); return rec; }); })
           .catch(function(){ rec.warn=rec.warn||'이미지를 불러오지 못했습니다(형식 미지원).'; return rec; }); }); }); }
-  function typeOpts(sel){ return ['<option value="">(유형)</option>'].concat(PTYPES.map(function(c){return '<option'+(c===sel?' selected':'')+'>'+c+'</option>';})).join(''); }
-  function cropCode(name){ for(var i=0;i<CROP_DB.length;i++) if(CROP_DB[i][2]===name) return CROP_DB[i][3]; return ''; }
   function renderRegister(){
     openSheet('사진 등록',
-      '<div class="pm-hint">사진별로 작물·유형·메모 지정. 일괄 버튼으로 전체 적용도 됩니다. 사진을 탭하면 회전·자르기. 위치·날짜는 각 원본값 유지.</div>'+
-      '<div style="display:flex;gap:6px;margin-bottom:8px"><button class="pm-mini" onclick="PM._bulk(\'crop\')">🌱 작물 일괄</button><button class="pm-mini" onclick="PM._bulk(\'type\')">유형 일괄</button><button class="pm-mini" onclick="PM._bulk(\'memo\')">메모 일괄</button></div>'+
+      '<div class="pm-hint">사진별로 분류·메모 지정. 일괄 버튼으로 전체 적용도 됩니다. 사진을 탭하면 회전·자르기. 위치·날짜는 각 원본값 유지.<br>🙋 응답자 사진은 동의를 받고 찍어 주세요. 사진은 암호화 없이 이 기기에 저장됩니다.</div>'+
+      '<div style="display:flex;gap:6px;margin-bottom:8px"><button class="pm-mini" onclick="PM._bulk(\'cat\')">🗂️ 분류 일괄</button><button class="pm-mini" onclick="PM._bulk(\'memo\')">메모 일괄</button></div>'+
       _pending.map(prevItem).join('')+
       '<div style="display:flex;gap:10px;margin-top:12px"><button class="pm-btn g" style="flex:1" onclick="PM._close()">취소</button><button class="pm-btn p" style="flex:2" onclick="PM._commit()">'+_pending.length+'장 등록</button></div>'); }
   function prevItem(r,i){ var gps=r.hasGps?('<span class="pm-bd y">'+(r.gpsFromDevice?'현위치':'GPS')+'</span>'):'<span class="pm-bd n">위치없음</span>'; var dt=r.dateTaken?(r.dateTaken+' '+(r.timeTaken||'')):'<span style="color:#c08">날짜 미확인</span>';
@@ -303,12 +286,12 @@ try{
     var editBtns=r.isVideo?'':'<button class="pm-mini" onclick="PM._rot('+i+')">↻ 회전</button><button class="pm-mini" onclick="PM._cropOpen('+i+')">✂ 자르기</button>';
     return '<div class="pm-prev">'+thumbHtml+
       '<div class="m"><div><b>'+esc(r.name)+'</b> '+gps+' '+vtag+'</div><div>'+dt+'</div>'+
-      '<div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap"><button class="pm-mini" onclick="PM._cropPick(\'reg\','+i+')">🌱 '+esc(r.crop||'미분류')+' ▾</button>'+editBtns+'</div>'+
-      '<div style="margin-top:4px;display:flex;gap:5px"><select class="pm-mini" onchange="PM._set('+i+',\'ptype\',this.value)">'+typeOpts(r.ptype)+'</select><input class="pm-mini" style="flex:1" placeholder="메모" value="'+esc(r.memo||'')+'" oninput="PM._set('+i+',\'memo\',this.value)"></div>'+
+      '<div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap"><select class="pm-mini" onchange="PM._set('+i+',\'cat\',this.value)">'+catOpts(r)+'</select>'+editBtns+'</div>'+
+      '<div style="margin-top:4px;display:flex;gap:5px"><input class="pm-mini" style="flex:1" placeholder="메모" value="'+esc(r.memo||'')+'" oninput="PM._set('+i+',\'memo\',this.value)"></div>'+
       (r.warn?'<div style="color:#b8860b;font-size:11px">⚠ '+esc(r.warn)+'</div>':'')+'</div></div>'; }
   function commit(){ var ok=_pending.filter(function(r){return r.thumbBlob;}); if(!ok.length){toast('등록 가능한 사진이 없습니다.');return;} toast('등록 중…');
     var seq=Promise.resolve(); ok.forEach(function(r){ seq=seq.then(function(){ var geo=r.hasGps?revGeo(r.lon,r.lat):Promise.resolve({sido:'',sigungu:'',emd:'',ri:'',full:''});
-      return geo.then(function(g){ var id=uuid(),now=kst(); var rec={id:id,title:'',crop:r.crop||'미분류',cropCode:cropCode(r.crop),ptype:r.ptype||'',target:'',memo:r.memo||'',lat:r.hasGps?r.lat:null,lon:r.hasGps?r.lon:null,hasGps:r.hasGps?1:0,gpsFromDevice:r.gpsFromDevice?1:0,isVideo:r.isVideo?1:0,sido:g.sido,sigungu:g.sigungu,emd:g.emd,ri:g.ri,addr:g.full,dateTaken:r.dateTaken||'',timeTaken:r.timeTaken||'',ts:r.ts||0,favorite:0,linkedSurveyId:'',mime:r.mime,origSize:r.size,createdAt:now,updatedAt:now};
+      return geo.then(function(g){ var id=uuid(),now=kst(); var rec={id:id,title:'',cat:r.cat||'',crop:'미분류',cropCode:'',ptype:'조사 현장',target:'',memo:r.memo||'',lat:r.hasGps?r.lat:null,lon:r.hasGps?r.lon:null,hasGps:r.hasGps?1:0,gpsFromDevice:r.gpsFromDevice?1:0,isVideo:r.isVideo?1:0,sido:g.sido,sigungu:g.sigungu,emd:g.emd,ri:g.ri,addr:g.full,dateTaken:r.dateTaken||'',timeTaken:r.timeTaken||'',ts:r.ts||0,favorite:0,linkedSurveyId:'',mime:r.mime,origSize:r.size,createdAt:now,updatedAt:now};
         return getSettings().then(function(st){ var ps=[put('photos',rec),put('thumbs',{id:id,blob:r.thumbBlob})];
           var renderable=r._file&&/^image\/(jpeg|jpg|png|webp)$/i.test(r._file.type||'');
           if(r.isVideo){ ps.push(put('originals',{id:id,blob:r._file})); }   /* [v274] 동영상은 원본 blob을 originals에 저장(뷰어=video 재생), preview 없음 */
@@ -326,8 +309,8 @@ try{
     var n=pmPhotos.length, withGps=pmPhotos.filter(function(p){return p.hasGps;}).length;
     var head='<div style="display:flex;gap:8px;margin-bottom:10px"><button class="pm-btn p" style="flex:1" onclick="PM._pick()">📷 사진 등록 및 가져오기</button><button class="pm-btn g" style="min-width:52px" onclick="PM._settings()" title="설정·백업">⚙</button></div>'+   /* [v270] 설정·백업 */
       '<div class="pm-hint">전체 '+n+'장 · 위치있음 '+withGps+' · 위치없음 '+(n-withGps)+'</div>'+
-      '<div class="pm-tabs"><button class="'+(curTab==='region'?'on':'')+'" onclick="PM._tab(\'region\')">지역별</button><button class="'+(curTab==='crop'?'on':'')+'" onclick="PM._tab(\'crop\')">작물별</button><button class="'+(curTab==='all'?'on':'')+'" onclick="PM._tab(\'all\')">전체</button></div>';
-    var body=''; if(curTab==='region')body=regionTree(); else if(curTab==='crop')body=cropList(); else body=allView();
+      '<div class="pm-tabs"><button class="'+(curTab==='region'?'on':'')+'" onclick="PM._tab(\'region\')">지역별</button><button class="'+(curTab==='cat'?'on':'')+'" onclick="PM._tab(\'cat\')">분류별</button><button class="'+(curTab==='all'?'on':'')+'" onclick="PM._tab(\'all\')">전체</button></div>';
+    var body=''; if(curTab==='region')body=regionTree(); else if(curTab==='cat')body=catList(); else body=allView();
     openSheet('사진 관리',head+'<div id="pmTabBody">'+body+'</div>'); }
   function grp(arr,key){ var m={}; arr.forEach(function(p){var k=(p[key]||'').trim()||'(미지정)';(m[k]=m[k]||[]).push(p);}); return m; }
   function regionTree(){ if(!pmPhotos.length)return emptyHint();
@@ -354,14 +337,15 @@ try{
         h+='</div></div>'; });
       h+='</div></div>'; });
     return bar+h+'</div>'; }
-  function cropList(){ if(!pmPhotos.length)return emptyHint(); var byc=grp(pmPhotos,'crop'); var h='<div class="pm-tree">';
-    Object.keys(byc).sort(function(a,b){ if(a==='미분류')return -1; if(b==='미분류')return 1; return a<b?-1:(a>b?1:0); }).forEach(function(c){ h+='<div class="nh" onclick="PM._showCrop(\''+enc(c)+'\')">🌱 '+esc(c)+'<span class="cnt" style="margin-left:auto">'+byc[c].length+'장</span></div>'; }); return h+'</div>'; }   /* [v260] 미분류(미등록) 맨위 */
+  function catList(){ if(!pmPhotos.length)return emptyHint(); var n={}; pmPhotos.forEach(function(p){var c=catOf(p).id;n[c]=(n[c]||0)+1;});
+    return '<div class="pm-tree">'+[CAT_NONE].concat(CATS,[CAT_CROP]).filter(function(c){return n[c.id]||(c!==CAT_NONE&&c!==CAT_CROP);}).map(function(c){   /* 분류는 0장도 보여 어떤 분류가 있는지 알게 함 */
+      return '<div class="nh"'+(n[c.id]?' onclick="PM._showCat(\''+c.id+'\')"':' style="opacity:.5"')+'>'+c.e+' '+esc(c.name)+'<span class="cnt" style="margin-left:auto">'+(n[c.id]||0)+'장</span></div>'; }).join('')+'</div>'; }
   function allView(){ if(!pmPhotos.length)return emptyHint(); var yrs={}; pmPhotos.forEach(function(p){var y=(p.dateTaken||'').slice(0,4);if(y)yrs[y]=1;});
     var yO='<option value="">연도</option>'+Object.keys(yrs).sort().reverse().map(function(y){return '<option'+(pmFilter.year===y?' selected':'')+'>'+y+'</option>';}).join('');
-    var regCrops=uniqSort(pmPhotos.map(function(p){return p.crop||'미분류';}));   /* [v260] 등록된 작물만 */
-    var cO='<option value="">작물</option>'+regCrops.map(function(c){return '<option'+(pmFilter.crop===c?' selected':'')+'>'+esc(c)+'</option>';}).join('');
+    var has={}; pmPhotos.forEach(function(p){has[catOf(p).id]=1;});
+    var cO='<option value="">분류</option>'+[CAT_NONE].concat(CATS,[CAT_CROP]).filter(function(c){return has[c.id]||pmFilter.cat===c.id;}).map(function(c){return '<option value="'+c.id+'"'+(pmFilter.cat===c.id?' selected':'')+'>'+c.e+' '+esc(c.name)+'</option>';}).join('');
     var gO='<option value="">위치</option><option value="1"'+(pmFilter.hasGps==='1'?' selected':'')+'>위치있음</option><option value="0"'+(pmFilter.hasGps==='0'?' selected':'')+'>위치없음</option>';
-    var bar='<div style="display:flex;gap:6px;margin-bottom:8px"><select onchange="PM._flt(\'year\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+yO+'</select><select onchange="PM._flt(\'crop\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+cO+'</select><select onchange="PM._flt(\'hasGps\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+gO+'</select></div>'+
+    var bar='<div style="display:flex;gap:6px;margin-bottom:8px"><select onchange="PM._flt(\'year\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+yO+'</select><select onchange="PM._flt(\'cat\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+cO+'</select><select onchange="PM._flt(\'hasGps\',this.value)" style="flex:1;border:1.5px solid #d9e4d2;border-radius:8px;padding:7px">'+gO+'</select></div>'+
       '<div style="margin-bottom:8px"><button class="pm-btn g" onclick="PM._fltReset()">필터 초기화</button></div>';
     var list=pmFiltered().slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);}); return bar+gridHtml(list); }
   function selCount(){ return Object.keys(_selIds).length; }   /* [v262] 다중선택 */
@@ -370,7 +354,7 @@ try{
       '<button class="pm-mini" onclick="PM._selToggle()">'+(_selMode?'✖ 선택 끝':'☑ 선택')+'</button>'+
       (_selMode?('<button class="pm-mini" onclick="PM._selAll()">전체선택</button><button class="pm-mini" onclick="PM._selNone()">선택해제</button><span class="pm-hint" id="pmSelCnt" style="margin:0 2px">'+selCount()+'개</span><button class="pm-btn g" style="padding:6px 10px" onclick="PM._selShare()">📤 공유</button><button class="pm-btn d" style="padding:6px 10px" onclick="PM._selDel()">🗑 삭제</button>'):'')+'</div>';
     return bar+'<div class="pm-grid">'+list.map(function(p,i){ var sel=_selMode&&_selIds[p.id];
-      return '<div class="c'+(sel?' sel':'')+'" onclick="PM._cell('+i+')">'+(_selMode?'<div class="pm-ck'+(sel?' on':'')+'"></div>':'')+'<img src="'+(p._thumbURL||'')+'">'+(p.isVideo?'<div style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:800;padding:1px 5px;border-radius:7px;pointer-events:none">▶ 동영상</div>':'')+'<div class="cap">'+esc(p.crop||'미분류')+'<br>'+(p.dateTaken||'날짜?')+'<br>'+esc([p.sigungu,p.emd].filter(Boolean).join(' ')||p.sido||(p.hasGps?'':'위치없음'))+'</div></div>';}).join('')+'</div>'; }   /* [v260] 캡션 시군구+읍면동 · [v262] 선택 · [v274] 동영상 ▶ 배지 */
+      return '<div class="c'+(sel?' sel':'')+'" onclick="PM._cell('+i+')">'+(_selMode?'<div class="pm-ck'+(sel?' on':'')+'"></div>':'')+'<img src="'+(p._thumbURL||'')+'">'+(p.isVideo?'<div style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:800;padding:1px 5px;border-radius:7px;pointer-events:none">▶ 동영상</div>':'')+'<div class="cap">'+esc(catTxt(p))+'<br>'+(p.dateTaken||'날짜?')+'<br>'+esc([p.sigungu,p.emd].filter(Boolean).join(' ')||p.sido||(p.hasGps?'':'위치없음'))+'</div></div>';}).join('')+'</div>'; }   /* [v260] 캡션 시군구+읍면동 · [v262] 선택 · [v274] 동영상 ▶ 배지 */
   function emptyHint(){ return '<div class="pm-hint">등록된 사진이 없습니다. 위 버튼으로 등록하세요.</div>'; }
 
   /* ---------- 뷰어 ---------- */
@@ -395,7 +379,7 @@ try{
     var addr=(p.addr&&p.addr.length>=(parts||'').length)?p.addr:(parts||p.addr||'');   /* [v260] 리·지번까지 포함된 전체주소(p.addr) 우선 */
     var coord=p.hasGps&&isFinite(p.lat)?('위도 '+(+p.lat).toFixed(6)+', 경도 '+(+p.lon).toFixed(6)):'';
     var locHtml=(addr?esc(addr):(p.hasGps?'(주소 조회 중/없음)':'위치 없음'))+(coord?('<br><span style="color:#9aa;font-size:11.5px">'+coord+'</span>'):'');
-    document.getElementById('pmvM').innerHTML='<div><b>'+esc(p.crop||'미분류')+'</b> · '+esc(p.ptype||'')+(p.target?(' · '+esc(p.target)):'')+'</div><div><span class="k">촬영</span> '+(p.dateTaken||'미확인')+' '+(p.timeTaken||'')+'</div><div><span class="k">지역</span> '+locHtml+'</div>'+(p.memo?('<div><span class="k">메모</span> '+esc(p.memo)+'</div>'):'')+
+    document.getElementById('pmvM').innerHTML='<div><b>'+esc(catTxt(p))+'</b>'+(p.cat&&p.crop&&p.crop!=='미분류'?' · 🌾 '+esc(p.crop):'')+(p.target?(' · '+esc(p.target)):'')+'</div><div><span class="k">촬영</span> '+(p.dateTaken||'미확인')+' '+(p.timeTaken||'')+'</div><div><span class="k">지역</span> '+locHtml+'</div>'+(p.memo?('<div><span class="k">메모</span> '+esc(p.memo)+'</div>'):'')+
       '<div style="margin-top:8px;display:flex;gap:7px;flex-wrap:wrap"><button class="pm-btn g vbtn2" onclick="PM._vback()">⬅️ 뒤로</button><button class="pm-btn g vbtn2" onclick="PM._edit(\''+p.id+'\')">✏️ 수정</button>'+(p.isVideo?'':('<button class="pm-btn g vbtn2" onclick="PM._adjust(\''+p.id+'\')">✂ 사진조정</button><button class="pm-btn g vbtn2" onclick="PM._draw(\''+p.id+'\')">🖊 그리기</button>'))+(p.hasGps?'<button class="pm-btn g vbtn2" onclick="PM._fly(\''+p.id+'\')">📍 지도</button>':'<button class="pm-btn g vbtn2" onclick="PM._pickLoc(\''+p.id+'\')">📍 위치지정</button>')+'<button class="pm-btn g vbtn2" onclick="PM._share(\''+p.id+'\')">📤 공유</button><button class="pm-btn d vbtn2" onclick="PM._del(\''+p.id+'\')">🗑 삭제</button></div>'; }   /* [v274] 동영상은 사진조정·그리기 제외 */
 
   function viewerBack(){ viewer.classList.remove('show'); vzReset(); if(_viewerFrom==='manager'){ openManager(); } }   /* [v263] 뷰어 뒤로 */
@@ -425,14 +409,11 @@ try{
 
   /* ---------- 수정/삭제/위치 ---------- */
   function find(id){for(var i=0;i<pmPhotos.length;i++)if(pmPhotos[i].id===id)return pmPhotos[i];return null;}
-  var _editTmp=null;
-  function edit(id,keepTmp){ var p=find(id);if(!p)return; viewer.classList.remove('show');   /* [v258] 뷰어 위에 수정시트가 가려지던 문제 */
-    _editId=id; if(!keepTmp) _editTmp=null; var curCrop=_editTmp||p.crop||'미분류';
-    var tO=['<option value="">(선택)</option>'].concat(PTYPES.map(function(c){return '<option'+(c===p.ptype?' selected':'')+'>'+c+'</option>';})).join('');
-    var gO=['<option value="">(선택)</option>'].concat(TARGETS.map(function(c){return '<option'+(c===p.target?' selected':'')+'>'+c+'</option>';})).join('');
-    openSheet('사진 정보 수정','<div class="pm-row"><label>작물</label><button class="pm-btn g" style="flex:1;justify-content:flex-start" id="pmeCropBtn" onclick="PM._cropPick(\'e\')">'+esc(p.crop||'미분류')+' ▾</button><input type="hidden" id="pmeCrop" value="'+esc(p.crop||'미분류')+'"></div><div class="pm-row"><label>유형</label><select id="pmeType">'+tO+'</select></div><div class="pm-row"><label>촬영대상</label><select id="pmeTgt">'+gO+'</select></div><div class="pm-row"><label>촬영일</label><input id="pmeDate" type="date" value="'+(p.dateTaken||'')+'"></div><div class="pm-row"><label>메모</label><textarea id="pmeMemo" rows="2">'+esc(p.memo||'')+'</textarea></div><div class="pm-row"><label>지역</label><input id="pmeLoc" value="'+esc(p.addr||[p.sido,p.sigungu,p.emd,p.ri].filter(Boolean).join(' '))+'" placeholder="시도 시군구 읍면동 리 지번"></div><div style="display:flex;gap:10px;margin-top:12px"><button class="pm-btn g" style="flex:1" onclick="PM._close()">취소</button><button class="pm-btn p" style="flex:2" onclick="PM._saveEdit(\''+id+'\')">저장</button></div>', function(){ reopenViewer(id); }); }
+  function edit(id){ var p=find(id);if(!p)return; viewer.classList.remove('show');   /* [v258] 뷰어 위에 수정시트가 가려지던 문제 */
+    _editId=id;
+    openSheet('사진 정보 수정','<div class="pm-row"><label>분류</label><select id="pmeCat">'+catOpts(p)+'</select></div><div class="pm-row"><label>촬영일</label><input id="pmeDate" type="date" value="'+(p.dateTaken||'')+'"></div><div class="pm-row"><label>메모</label><textarea id="pmeMemo" rows="2">'+esc(p.memo||'')+'</textarea></div><div class="pm-row"><label>지역</label><input id="pmeLoc" value="'+esc(p.addr||[p.sido,p.sigungu,p.emd,p.ri].filter(Boolean).join(' '))+'" placeholder="시도 시군구 읍면동 리 지번"></div><div style="display:flex;gap:10px;margin-top:12px"><button class="pm-btn g" style="flex:1" onclick="PM._close()">취소</button><button class="pm-btn p" style="flex:2" onclick="PM._saveEdit(\''+id+'\')">저장</button></div>', function(){ reopenViewer(id); }); }
   function reopenViewer(id){ var p=find(id); if(p){ p._previewURL=null; openViewer([p],0); } }   /* [v260] 뷰어 복귀 */
-  function saveEdit(id){ var p=find(id);if(!p)return; p.crop=v('pmeCrop')||'미분류';p.ptype=v('pmeType');p.target=v('pmeTgt');p.dateTaken=v('pmeDate');p.memo=v('pmeMemo'); var loc=(v('pmeLoc')||'').trim(); if(loc){ p.addr=loc; var lo=loc.split(/\s+/); p.sido=lo[0]||p.sido;p.sigungu=lo[1]||'';p.emd=lo[2]||''; p.ri=(/리$/.test(lo[3]||''))?lo[3]:''; } p.updatedAt=kst();   /* [v263] 지번 포함 전체주소 유지(p.addr) */
+  function saveEdit(id){ var p=find(id);if(!p)return; p.cat=v('pmeCat');p.dateTaken=v('pmeDate');p.memo=v('pmeMemo'); var loc=(v('pmeLoc')||'').trim(); if(loc){ p.addr=loc; var lo=loc.split(/\s+/); p.sido=lo[0]||p.sido;p.sigungu=lo[1]||'';p.emd=lo[2]||''; p.ri=(/리$/.test(lo[3]||''))?lo[3]:''; } p.updatedAt=kst();   /* [v263] 지번 포함 전체주소 유지(p.addr) */
     put('photos',strip(p)).then(function(){ closeSheet(); toast('저장됨'); renderMarkers(); if(viewer.classList.contains('show'))renderViewer(); }); }
   function delPhoto(id){ if(!confirm('선택한 사진을 TENaR에서 삭제하시겠습니까? 휴대전화 사진 앱에 저장된 원본 사진은 삭제되지 않습니다.'))return;
     Promise.all([del('photos',id),del('thumbs',id),del('previews',id),del('originals',id)]).then(function(){ viewer.classList.remove('show'); toast('삭제됨'); reload().then(renderManagerIfOpen); }); }
@@ -453,16 +434,6 @@ try{
 
   function v(id){var e=document.getElementById(id);return e?e.value:'';}
   function enc(s){return encodeURIComponent(s);}
-
-  /* ---------- 작물 선택기(대분류>소분류>작물 + 초성검색) ---------- */
-  var _pk={onPick:null,cat:'',sub:'',q:'',back:null};
-  function cropPicker(onPick,back){ _pk={onPick:onPick,cat:'',sub:'',q:'',back:back||null}; renderPicker(); }
-  function pkItems(){ var list=_pk.q?cropMatch(_pk.q):CROP_DB.filter(function(r){return (!_pk.cat||r[0]===_pk.cat)&&(!_pk.sub||r[1]===_pk.sub);});
-    return list.map(function(r){return '<button class="pm-btn g" style="justify-content:flex-start;margin:3px 0;width:100%" onclick="PM._pkSel(\''+enc(r[2])+'\')">'+esc(r[2])+' <span style="color:#9aa;font-size:11px;margin-left:6px">'+esc(r[0])+'·'+esc(r[1])+'</span></button>';}).join('')||'<div class="pm-hint">검색 결과 없음</div>'; }
-  function renderPicker(){ var cats=[]; CROP_DB.forEach(function(r){if(cats.indexOf(r[0])<0)cats.push(r[0]);});
-    var catChips=cats.map(function(c){return '<button class="pm-chip'+(_pk.cat===c?' on':'')+'" onclick="PM._pkCat(\''+enc(c)+'\')">'+esc(c)+'</button>';}).join('');
-    var subChips=''; if(_pk.cat){ var subs=[]; CROP_DB.forEach(function(r){if(r[0]===_pk.cat&&subs.indexOf(r[1])<0)subs.push(r[1]);}); subChips='<div class="pm-chips">'+subs.map(function(s){return '<button class="pm-chip'+(_pk.sub===s?' on':'')+'" onclick="PM._pkSub(\''+enc(s)+'\')">'+esc(s)+'</button>';}).join('')+'</div>'; }
-    openSheet('작물 선택','<div class="pm-row"><input id="pmPkQ" placeholder="작물명·분류 또는 초성(예: ㅁㄴ)" value="'+esc(_pk.q)+'" oninput="PM._pkQ(this.value)"></div><div class="pm-chips">'+catChips+'</div>'+subChips+'<div id="pmPkList" style="margin-top:6px">'+pkItems()+'</div>',_pk.back); sheet.style.height=_pkSheetH||'70vh'; }   /* [v259] 작물 팝업 고정높이(검색 결과 수에 안 흔들림)+손잡이로 조절 */
 
   /* ---------- 회전·자르기(canvas) ---------- */
   function rotateCanvas(cv,deg){ deg=((deg%360)+360)%360; if(!deg)return cv; var sw=(deg===90||deg===270),w=cv.width,h=cv.height,o=document.createElement('canvas'); o.width=sw?h:w; o.height=sw?w:h; var c=o.getContext('2d'); c.translate(o.width/2,o.height/2); c.rotate(deg*Math.PI/180); c.drawImage(cv,-w/2,-h/2); return o; }
@@ -547,7 +518,7 @@ try{
   /* ---------- [v260] 사진 공유 ---------- */
   function shareBlob(id){ return get('previews',id).then(function(r){ if(r&&r.blob)return r.blob; return get('originals',id).then(function(o){ if(o&&o.blob)return o.blob; return get('thumbs',id).then(function(t){return t&&t.blob;}); }); }); }   /* [v270] 공유용 blob: 편집본/절약preview→원본→썸네일 */
   function sharePhoto(id){ var p=find(id); if(!p)return;
-    var txt=[p.crop||'미분류',p.dateTaken||'',[p.sido,p.sigungu,p.emd,p.ri].filter(Boolean).join(' ')||p.addr||''].filter(Boolean).join(' · ');
+    var txt=[catTxt(p),p.dateTaken||'',[p.sido,p.sigungu,p.emd,p.ri].filter(Boolean).join(' ')||p.addr||''].filter(Boolean).join(' · ');
     shareBlob(id).then(function(blob){
       try{ if(blob&&navigator.canShare){ var f=new File([blob],'tenar_photo.jpg',{type:blob.type||'image/jpeg'}); if(navigator.canShare({files:[f]})){ navigator.share({files:[f],text:txt}).catch(function(){}); return; } }
         if(navigator.share){ navigator.share({text:txt}).catch(function(){}); return; }
@@ -578,7 +549,7 @@ try{
       '<button class="pm-btn p" onclick="PM._backupDo(1)">원본 포함 (전체 복원 가능)</button>'+
       '<div class="pm-hint">원본까지 담습니다. 사진이 많으면 파일이 수백 MB라 폰에서 저장·공유가 실패할 수 있습니다.</div>'+
       '<button class="pm-btn g" onclick="PM._backupDo(0)">썸네일 + 정보만 (가벼움)</button>'+
-      '<div class="pm-hint">위치·작물·날짜·썸네일만 담아 파일이 작고 항상 됩니다. 단 복원해도 원본 화질은 안 돌아옵니다(썸네일 화질).</div>'+
+      '<div class="pm-hint">위치·분류·날짜·썸네일만 담아 파일이 작고 항상 됩니다. 단 복원해도 원본 화질은 안 돌아옵니다(썸네일 화질).</div>'+
       '</div>',openSettings);
   }
   function doBackup(includeOriginals){
@@ -647,7 +618,7 @@ try{
     _restore:function(){ jin.click(); },
     _exp:function(nh){ var ch=nh.nextElementSibling; if(ch){var open=ch.style.display!=='none';ch.style.display=open?'none':'block';nh.innerHTML=nh.innerHTML.replace(open?'▾':'▸',open?'▸':'▾');} },
     _showList:function(enc2){ _gridReopen=function(){ PM._showList(enc2); }; var kv=decodeURIComponent(enc2).split('|'); var list=pmPhotos.filter(function(p){ return (p.sido||'')===(kv[0]||'')&&(p.sigungu||'')===(kv[1]||'')&&(kv.length<3||(p.emd||'')===(kv[2]||'')); }).sort(function(a,b){return (b.ts||0)-(a.ts||0);}); openSheet(kv.filter(Boolean).join(' ')||'(지역 미상)',gridHtml(list),openManager); },
-    _showCrop:function(enc2){ _gridReopen=function(){ PM._showCrop(enc2); }; var c=decodeURIComponent(enc2); var list=pmPhotos.filter(function(p){return (p.crop||'미분류')===c;}).sort(function(a,b){return (b.ts||0)-(a.ts||0);}); openSheet(c,gridHtml(list),openManager); },
+    _showCat:function(id){ _gridReopen=function(){ PM._showCat(id); }; var c=[CAT_NONE,CAT_CROP].concat(CATS).filter(function(x){return x.id===id;})[0]; if(!c)return; var list=pmPhotos.filter(function(p){return catOf(p)===c;}).sort(function(a,b){return (b.ts||0)-(a.ts||0);}); openSheet(c.e+' '+c.name,gridHtml(list),openManager); },
     _open:function(i){ var list=window._pmGrid||pmPhotos; if(list[i])openViewerAll(list[i],'manager'); },
     _cell:function(i){ var list=window._pmGrid||pmPhotos; var p=list[i]; if(!p)return;
       if(_selMode){ if(_selIds[p.id])delete _selIds[p.id]; else _selIds[p.id]=1;
@@ -667,7 +638,7 @@ try{
         toast('이 기기는 여러 장 공유를 지원하지 않습니다. 한 장씩 공유하세요.'); }); },
     _pview:function(i){ /* 등록 미리보기 썸네일 탭 = 자르기 */ cropSheet(i); },
     _flt:function(k,val){ pmFilter[k]=val; renderManager(); renderMarkers(); },
-    _fltReset:function(){ pmFilter={crop:'',year:'',hasGps:'',ptype:''}; renderManager(); renderMarkers(); },
+    _fltReset:function(){ pmFilter={cat:'',year:'',hasGps:'',ptype:''}; renderManager(); renderMarkers(); },
     _rf:function(k,val){ pmRF[k]=val; if(k==='sido'){pmRF.sigungu='';pmRF.emd='';} if(k==='sigungu'){pmRF.emd='';} renderManager(); },
     _rfReset:function(){ pmRF={sido:'',sigungu:'',emd:''}; renderManager(); },
     _edit:edit, _saveEdit:saveEdit, _del:delPhoto, _fly:fly, _pickLoc:pickLoc,
@@ -693,17 +664,9 @@ try{
     _dMode:function(m){ if(_draw){_draw.mode=m;drawPanel(); toast(m==='text'?'사진을 탭하면 글씨를 넣습니다':'손가락으로 그리세요');} },
     _dUndo:function(){ if(_draw&&_draw.items.length){ _draw.items.pop(); drawRedraw(); } },
     _dClear:function(){ if(_draw){ _draw.items=[]; drawRedraw(); } },
-    _bulk:function(kind){ if(kind==='crop'){ cropPicker(function(nm){ _pending.forEach(function(r){r.crop=nm;}); renderRegister(); }, renderRegister); }
-      else if(kind==='type'){ openSheet('유형 일괄', PTYPES.map(function(t){return '<button class="pm-btn g" style="width:100%;margin:3px 0" onclick="PM._bulkSet(\'ptype\',\''+enc(t)+'\')">'+esc(t)+'</button>';}).join('')+'<button class="pm-btn g" style="width:100%;margin:3px 0" onclick="PM._bulkSet(\'ptype\',\'\')">(비움)</button>', renderRegister); }
+    _bulk:function(kind){ if(kind==='cat'){ openSheet('분류 일괄', CATS.map(function(c){return '<button class="pm-btn g" style="width:100%;margin:3px 0" onclick="PM._bulkSet(\'cat\',\''+c.id+'\')">'+c.e+' '+esc(c.name)+'</button>';}).join('')+'<button class="pm-btn g" style="width:100%;margin:3px 0" onclick="PM._bulkSet(\'cat\',\'\')">(비움)</button>', renderRegister); }
       else if(kind==='memo'){ var m=window.prompt('전체 사진에 적용할 메모'); if(m!=null){ _pending.forEach(function(r){r.memo=m;}); renderRegister(); } } },
     _bulkSet:function(k,encv){ var val=decodeURIComponent(encv); _pending.forEach(function(r){r[k]=val;}); renderRegister(); },
-    /* 작물 선택기 */
-    _cropPick:function(kind,idx){ if(kind==='reg'){ cropPicker(function(nm){ if(_pending[idx])_pending[idx].crop=nm; renderRegister(); }, renderRegister); }
-      else if(kind==='e'){ cropPicker(function(nm){ var p=find(_editId); if(p)p.crop=nm; edit(_editId); }, function(){edit(_editId);}); } },
-    _pkCat:function(c){ _pk.cat=decodeURIComponent(c); _pk.sub=''; _pk.q=''; renderPicker(); },
-    _pkSub:function(s){ _pk.sub=decodeURIComponent(s); _pk.q=''; renderPicker(); },
-    _pkQ:function(val){ _pk.q=val; var e=document.getElementById('pmPkList'); if(e)e.innerHTML=pkItems(); },
-    _pkSel:function(encn){ var nm=decodeURIComponent(encn); var fn=_pk.onPick; if(fn)fn(nm); }
   };
 
   /* ---------- 시작 ---------- */

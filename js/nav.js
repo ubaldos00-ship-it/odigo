@@ -1,4 +1,5 @@
 /* 어디고 v6.6 (2026-12-21) 길 안내 중 경로 위 돌발상황(공사·사고·기상·재난)·주의운전구간을 지도에 표시하고 미리 음성으로 알림 (자료: nearby.js OdigoITS)
+   어디고 v7.0 (2026-12-23) 경유지 최대 5곳 — 구간마다 계산해 이어 붙임(중계 서버는 그대로), 안내 중 경유지 도착·건너뛰기
    어디고 v6.5 (2026-12-20) 안내 중 경로 범위를 주변정보(교통상황)에 알려 줌 — OdigoNav.routeBox()
    어디고 v6.4 (2026-12-20) — 🏠 집·🏢 사무실 저장(누르면 현재 위치 → 바로 경로), 출발 순서 현재 위치·내 조사구·지도에서·검색 / 도착 순서 내 조사구·지도에서·검색,
    「경로 보기」 누르면 추천·고속도로 우선·최단거리·무료도로 4가지 거리·시간을 한 번에 계산(카카오면 4건 사용), 안내 막대 화살표·거리 크게
@@ -37,7 +38,8 @@
   function fmtD(m) { return m < 1000 ? Math.round(m / 10) * 10 + 'm' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + 'km'; }
   function fmtT(s) { var m = Math.round(s / 60); return m < 60 ? m + '분' : Math.floor(m / 60) + '시간 ' + (m % 60) + '분'; }
 
-  var st = { start: null, end: null, route: null, steps: [], idx: 0, guiding: false, watch: null, lastReroute: 0, markers: [],
+  var VIA_MAX = 5;   /* v7.0 경유지 최대 개수 */
+  var st = { start: null, end: null, via: [], picking: false, route: null, steps: [], idx: 0, guiding: false, watch: null, lastReroute: 0, markers: [],
     mode: lsGet('odigo_navMode2', 'mix'), alt: {}, ci: 0, car: null, carH: 0, prev: null, follow: true, prog: false, voice: lsGet('odigo_navVoice', '1') === '1', said: {} };
   function modeOf(id) { return MODES.filter(function (m) { return m.id === id; })[0] || MODES[0]; }
 
@@ -74,7 +76,7 @@
   }
 
   /* ───── 지점 고르기 ───── */
-  function ptHtml(p) { return p ? esc(p.name) + (p.cur ? ' <small class="muted">(GPS ±' + Math.round(p.acc || 0) + 'm)</small>' : '') : '<span class="muted">고르세요</span>'; }
+  function ptHtml(p) { return p ? esc(p.name) + (p.cur && p.acc ? ' <small class="muted">(GPS ±' + Math.round(p.acc || 0) + 'm)</small>' : '') : '<span class="muted">고르세요</span>'; }
   function myPos() {
     return new Promise(function (res) {
       if (!navigator.geolocation) { res(null); return; }
@@ -83,10 +85,26 @@
     });
   }
   /* v6.4 which = 'start'·'end' 또는 고른 지점을 받는 함수(집·사무실 저장). 함수면 label에 이름 */
-  function lbl(which) { return typeof which === 'function' ? which.label : which === 'start' ? '출발' : '도착'; }
-  function setPt(which, p) { if (typeof which === 'function') which(p); else { st[which] = p; st.alt = {}; open(); } }
+  function lbl(which) { return typeof which === 'function' ? which.label : which === 'via' ? '경유지' : which === 'start' ? '출발' : '도착'; }
+  function setPt(which, p) {
+    if (typeof which === 'function') { which(p); return; }
+    if (which === 'via') { setVia(st.via.concat([{ name: p.name, lat: +p.lat, lng: +p.lng }])); return; }
+    if (which === 'end') hereStart();
+    st[which] = p; st.alt = {}; open();
+  }
+  /* ───── v7.0 경유지 (최대 5곳, 순서대로 들름) ─────
+     목록은 바꿀 때마다 새 배열로 만듦(계산 중에 바뀌었는지 st.via === 로 확인). no = 화면·음성에 쓰는 번호 */
+  function setVia(l) { l = l.slice(0, VIA_MAX); l.forEach(function (v, i) { v.no = i + 1; }); hereStart(); st.via = l; st.alt = {}; open(); }
+  /* 안내 중에 지점을 바꾸면 처음 출발지가 아니라 지금 위치에서 다시 계산 */
+  function hereStart() { if (st.guiding && st.prev) st.start = { name: '현재 위치', lat: st.prev[0], lng: st.prev[1], cur: true }; }
+  function viaHtml() {
+    return st.via.map(function (v, i) {
+      return '<div class="nv-pick"><b>🟡 경유' + v.no + '</b><div class="val">' + ptHtml(v) + '</div><span class="nv-vb">' + (i ? '<button class="btn sm" data-vup="' + i + '" title="한 칸 위로" aria-label="경유지 ' + v.no + ' 한 칸 위로">▲</button>' : '') +
+        '<button class="btn sm" data-vdel="' + i + '" title="경유지 빼기" aria-label="경유지 ' + v.no + ' 빼기">✕</button></span></div>';
+    }).join('') + (st.via.length < VIA_MAX ? '<div class="row nv-vadd" style="margin-top:0"><b>＋ 경유지</b><button class="btn sm" data-p="via:site">내 조사구</button><button class="btn sm" data-p="via:map">지도에서</button><button class="btn sm" data-p="via:search">🔍 검색</button></div>' : '<p class="muted">경유지는 ' + VIA_MAX + '곳까지 넣을 수 있습니다.</p>');
+  }
   function pickOnMap(which) {
-    var map = A().map;
+    var map = A().map; st.picking = true;
     A().toast(lbl(which) + ' 위치를 지도에서 누르세요');
     if (!$('sheet').hidden && !$('sheet').classList.contains('min')) $('sheetMin').click();
     map.once('click', function (e) {
@@ -95,6 +113,7 @@
     });
   }
   function pickSite(which) {
+    st.picking = true;
     var list = A().data.sites().filter(function (s) { return isFinite(s.lat); });
     var body = A().openSheet(lbl(which) + ' · 내 조사구에서 고르기',
       '<input class="inp" id="nvQ" placeholder="이름·주소·조사구 검색">' + '<div id="nvList"></div>');
@@ -111,6 +130,7 @@
 
   /* v4.5 검색어로 고르기 (장소·주소·내 조사구) */
   function pickSearch(which, q0) {
+    st.picking = true;
     var body = A().openSheet(lbl(which) + ' · 검색해서 고르기',
       '<form id="nvSF" class="row" style="flex-wrap:nowrap"><input class="inp" id="nvSQ" placeholder="장소·주소 (예: 성주군청, 경산리 100)" enterkeyhint="search" style="flex:1"><button class="btn primary" type="submit">검색</button></form><div id="nvSList"></div>');
     var inp = body.querySelector('#nvSQ'), out = body.querySelector('#nvSList');
@@ -169,7 +189,8 @@
   function open(o) {
     o = o || {};
     if (o.searchQ) { pickSearch('end', o.searchQ); if (!st.start) myPos().then(function (p) { if (p && !st.start) st.start = p; }); return; }
-    if (o.end && o.end !== st.end) { st.end = o.end; st.alt = {}; }
+    st.picking = false;
+    if (o.end && o.end !== st.end) { if (st.end) st.via = []; hereStart(); st.end = o.end; st.alt = {}; }   /* v7.0 핀에서 새 도착지로 열면 지난 경유지는 비움 */
     if (o.start) st.start = o.start;
     var hf = favGet('home'), wf = favGet('work');
     var html = '<div class="nv-fav"><button type="button" class="nv-favb" data-fav="home">🏠 <b>집</b><small>' + (hf ? esc(hf.name || '') : '눌러서 저장') + '</small></button>' +
@@ -177,6 +198,7 @@
       '<button type="button" class="nv-favset" data-favset title="집·사무실 주소 바꾸기">✎</button></div>' +
       '<div class="nv-pick"><b>🟢 출발</b><div class="val">' + ptHtml(st.start) + '</div><span></span></div>' +
       '<div class="row" style="margin-top:0"><button class="btn sm" data-p="start:cur">◎ 현재 위치</button><button class="btn sm" data-p="start:site">내 조사구</button><button class="btn sm" data-p="start:map">지도에서</button><button class="btn sm" data-p="start:search">🔍 검색</button></div>' +
+      viaHtml() +
       '<div class="nv-pick"><b>🔴 도착</b><div class="val">' + ptHtml(st.end) + '</div><button class="btn sm" id="nvSwap" title="출발·도착 바꾸기">⇅</button></div>' +
       '<div class="row" style="margin-top:0"><button class="btn sm" data-p="end:site">내 조사구</button><button class="btn sm" data-p="end:map">지도에서</button><button class="btn sm" data-p="end:search">🔍 검색</button></div>' +
       '<label class="fld">경로 고르기</label><div class="nv-modes">' + MODES.map(function (m) {
@@ -191,13 +213,14 @@
     body.querySelectorAll('[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-p').split(':'), which = k[0];
-        st.alt = {};
         if (k[1] === 'map') pickOnMap(which);
         else if (k[1] === 'site') pickSite(which);
         else if (k[1] === 'search') pickSearch(which, '');
-        else { A().toast('현재 위치를 확인하는 중…'); myPos().then(function (p) { if (!p) { A().toast('현재 위치를 확인하지 못했습니다 (위치 권한 확인)'); return; } st[which] = p; open(); }); }
+        else { A().toast('현재 위치를 확인하는 중…'); myPos().then(function (p) { if (!p) { A().toast('현재 위치를 확인하지 못했습니다 (위치 권한 확인)'); return; } setPt(which, p); }); }
       });
     });
+    body.querySelectorAll('[data-vdel]').forEach(function (b) { b.addEventListener('click', function () { var i = +b.getAttribute('data-vdel'); setVia(st.via.filter(function (v, j) { return j !== i; })); }); });
+    body.querySelectorAll('[data-vup]').forEach(function (b) { b.addEventListener('click', function () { var i = +b.getAttribute('data-vup'), l = st.via.slice(), t = l[i - 1]; l[i - 1] = l[i]; l[i] = t; setVia(l); }); });
     body.querySelectorAll('[data-fav]').forEach(function (b) { b.addEventListener('click', function () { goFav(b.getAttribute('data-fav')); }); });
     body.querySelector('[data-favset]').addEventListener('click', function () {
       var bd = A().openSheet('✎ 집·사무실 주소', '<div class="row"><button class="btn" style="flex:1" data-k="home">🏠 집 주소 저장·바꾸기</button><button class="btn" style="flex:1" data-k="work">🏢 사무실 주소 저장·바꾸기</button></div><div class="row"><button class="btn" data-k="back">← 길찾기 창</button></div>');
@@ -210,31 +233,35 @@
         else if (st.start && st.end) go(); else open();
       });
     });
-    body.querySelector('#nvSwap').addEventListener('click', function () { var t = st.start; st.start = st.end; st.end = t; st.alt = {}; open(); });
-    var cl = body.querySelector('#nvClear'); if (cl) cl.addEventListener('click', function () { stop(); clearRoute(); st.end = null; st.calcKey = null; open({ noAuto: true }); });
+    body.querySelector('#nvSwap').addEventListener('click', function () { var t = st.start; st.start = st.end; st.end = t; st.via = st.via.slice().reverse(); st.via.forEach(function (v, i) { v.no = i + 1; }); st.alt = {}; open(); });
+    var cl = body.querySelector('#nvClear'); if (cl) cl.addEventListener('click', function () { stop(); clearRoute(); st.end = null; st.via = []; st.calcKey = null; open({ noAuto: true }); });
     bindSummary(body);
     /* v6.8 출발·도착이 있고 지금 경로가 없으면 바로 계산 (같은 출발·도착·경로 종류는 한 번만) */
     if (st.start && st.end && !st.alt[st.mode]) {
-      var ck = [st.start.lat, st.start.lng, st.end.lat, st.end.lng, st.mode].join(',');
+      var ck = [st.start.lat, st.start.lng, st.end.lat, st.end.lng, st.mode].concat(st.via.map(function (v) { return v.lat + '/' + v.lng; })).join(',');
       if (st.calcKey !== ck) { st.calcKey = ck; setTimeout(go, 50); }
     }
-    if (!st.start && !o.noAuto) myPos().then(function (p) { if (p && !st.start) { st.start = p; open({ noAuto: true }); } });
+    if (!st.start && !o.noAuto) myPos().then(function (p) { if (p && !st.start) { st.start = p; if (!st.picking) open({ noAuto: true }); } });
   }
   /* 고른 경로 먼저 계산 → 나머지 경로도 차례로 계산해 거리·시간 비교 표시
-     v6.4 카카오 경로여도 나머지 3가지를 바로 계산(사용자 요청: 4가지 거리·시간 한 번에) → 한 번 보기에 카카오 4건 · 하루 9,500건 한도 */
+     v6.4 카카오 경로여도 나머지 3가지를 바로 계산(사용자 요청: 4가지 거리·시간 한 번에) → 한 번 보기에 카카오 4건 · 하루 9,500건 한도
+     v7.0 경유지가 있으면 구간마다 1건씩 → 4 × (경유지 수 + 1)건 */
   function go() {
-    var a = st.start, b = st.end, me = st.mode;
-    route(a, b, me).then(function (r) {
+    var a = st.start, b = st.end, v = st.via, me = st.mode;
+    function same() { return st.start === a && st.end === b && st.via === v; }
+    route(a, b, me, false, false, v).then(function (r) {
+      if (!same()) return;   /* 계산하는 사이 지점이 바뀌면 버림 */
       if (!r) { var o = $('nvOut'); if (o) o.innerHTML = '<p class="muted">경로를 찾지 못했습니다. <button class="btn sm" id="nvRetry">다시 계산</button></p>', o.querySelector('#nvRetry').addEventListener('click', function () { st.calcKey = null; go(); }); return; }
-      st.alt[me] = r; useRoute(r); fitRoute(); open();
+      st.alt[me] = r;
+      if (st.mode === me) { useRoute(r); fitRoute(); if (!st.picking) open(); }
       /* 카카오 경로면 다른 경로는 미리 계산하지 않음(무료 한도 아끼기) — 버튼을 누를 때 계산 */
       var rest = MODES.filter(function (m) { return m.id !== me && !st.alt[m.id]; }), k = 0, useK = r.src === 'kakao';
       (function next() {
-        if (k >= rest.length || st.start !== a || st.end !== b) return;
+        if (k >= rest.length || !same()) return;
         var m = rest[k++];
         setTimeout(function () {
-          route(a, b, m.id, true, !useK).then(function (r2) {
-            if (r2 && st.start === a && st.end === b) { st.alt[m.id] = r2; var bt = document.querySelector('.nv-mode[data-mode="' + m.id + '"] small'); if (bt) bt.textContent = fmtD(r2.distance) + ' · ' + fmtT(r2.duration); }
+          route(a, b, m.id, true, !useK, v).then(function (r2) {
+            if (r2 && same()) { st.alt[m.id] = r2; var bt = document.querySelector('.nv-mode[data-mode="' + m.id + '"] small'); if (bt) bt.textContent = fmtD(r2.distance) + ' · ' + fmtT(r2.duration); }
             next();
           });
         }, useK ? 250 : 700);
@@ -244,12 +271,14 @@
   function summaryHtml() {
     var r = st.route;
     return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small></div>' +
+      (r.legs && r.legs.length > 1 ? '<div class="nv-legs">' + r.legs.map(function (l) { return '<div><span>' + esc(l.to) + '</span><b>' + fmtD(l.d) + ' · ' + fmtT(l.t) + '</b></div>'; }).join('') + '<small class="muted">경유지에 머무는 시간은 빠져 있습니다.</small></div>' : '') +
       '<div id="nvWx"></div>' +   /* v6.8 도착지 날씨(도착 예정 시각) */
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
       '<label class="chk-all"><input type="checkbox" id="nvVoice"' + (st.voice ? ' checked' : '') + '> 🔊 음성 안내</label>' +
       '<label class="chk-all"><input type="checkbox" id="nvHz"' + (st.hzOn ? ' checked' : '') + '> 📷 단속카메라·🚧 돌발상황 표시·알림 <small class="muted" id="nvHzN">' + hzText() + '</small></label>' +
       '<details><summary class="muted">갈림길 ' + st.steps.length + '곳 보기</summary><div class="nv-steps">' + st.steps.map(function (s) { return '<div>' + s.icon + ' ' + esc(s.text) + ' <small class="muted">' + fmtD(s.distance) + '</small></div>'; }).join('') + '</div></details>' +
-      '<div class="row"><button class="btn sm" data-ext="k">카카오맵으로</button><button class="btn sm" data-ext="n">네이버지도로</button><button class="btn sm" data-ext="t">T맵으로</button></div>';
+      '<div class="row"><button class="btn sm" data-ext="k">카카오맵으로</button><button class="btn sm" data-ext="n">네이버지도로</button><button class="btn sm" data-ext="t">T맵으로</button></div>' +
+      (st.via.length ? '<p class="muted">네이버지도에는 경유지도 함께 보냅니다. 카카오맵·T맵은 도착지만 보냅니다.</p>' : '');
   }
   function bindSummary(body) {
     var sb = body.querySelector('#nvStart'); if (sb) sb.addEventListener('click', startGuide);
@@ -264,7 +293,7 @@
     body.querySelectorAll('[data-ext]').forEach(function (b) {
       b.addEventListener('click', function () {
         var e = st.end, n = encodeURIComponent(e.name || '목적지'), k = b.getAttribute('data-ext');
-        var apps = { n: ['nmap://route/car?dlat=' + e.lat + '&dlng=' + e.lng + '&dname=' + n + '&appname=odigo', 'https://map.naver.com/p/search/' + n],
+        var apps = { n: ['nmap://route/car?dlat=' + e.lat + '&dlng=' + e.lng + '&dname=' + n + st.via.map(function (v, i) { return '&v' + (i + 1) + 'lat=' + v.lat + '&v' + (i + 1) + 'lng=' + v.lng + '&v' + (i + 1) + 'name=' + encodeURIComponent(v.name || '경유지'); }).join('') + '&appname=odigo', 'https://map.naver.com/p/search/' + n],
           k: ['kakaomap://route?ep=' + e.lat + ',' + e.lng + '&by=CAR', 'https://map.kakao.com/link/to/' + n + ',' + e.lat + ',' + e.lng],
           t: ['tmap://route?goalname=' + n + '&goalx=' + e.lng + '&goaly=' + e.lat, 'https://tmap.life/route?goalx=' + e.lng + '&goaly=' + e.lat] }[k];
         A().openAppOrWeb(apps[0], apps[1]);
@@ -348,13 +377,61 @@
       return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, steps: steps };
     });
   }
-  function route(a, b, mode, quiet, noKakao) {
-    if (!a || !b) return Promise.resolve(null);
-    if (!quiet) A().toast('경로를 계산하는 중…');
+  /* 한 구간(두 지점): 카카오 → Valhalla → OSRM */
+  function leg(a, b, mode, noKakao) {
+    if (distM(a.lat, a.lng, b.lat, b.lng) < 15) {   /* 거의 같은 자리면 서버를 부르지 않음 */
+      var c = [[a.lng, a.lat], [b.lng, b.lat]];
+      return Promise.resolve({ src: 'same', mode: mode, distance: 0, duration: 0, coords: c, steps: [{ text: '출발', voice: '출발', icon: '🚗', distance: 0, time: 0, loc: c[0] }, { text: '목적지 도착', voice: '목적지 도착', icon: '🏁', distance: 0, time: 0, loc: c[1] }] });
+    }
     var first = !noKakao && kakaoReady() ? kakao(a, b, mode).catch(function () { kakaoFailAt = Date.now(); return null; }) : Promise.resolve(null);
     return first.then(function (r) { return r || valhalla(a, b, mode); }).catch(function () { return null; }).then(function (r) {
       return r || osrm(a, b, mode).catch(function () { return null; });
-    }).then(function (r) {
+    });
+  }
+  /* 갈림길의 경로 위 번호(si)가 없으면 가장 가까운 점(앞쪽으로)을 찾음 — 구간마다 따로 해야 왔던 길을 되돌아갈 때 다른 구간과 섞이지 않음 */
+  function fixSi(r) {
+    var c = r.coords, last = 0;
+    r.steps.forEach(function (sp) {
+      if (sp.si == null) { var b = 1e9, bi = last; for (var j = last; j < c.length; j++) { var d = distM(sp.loc[1], sp.loc[0], c[j][1], c[j][0]); if (d < b) { b = d; bi = j; } if (d < 2) break; } sp.si = bi; }
+      last = sp.si;
+    });
+    return r;
+  }
+  /* v7.0 구간들을 한 경로로 이어 붙임. viaSi = 경유지마다 경로 위 번호 */
+  function join(rs, pts, mode) {
+    var out = { mode: mode, distance: 0, duration: 0, coords: [], steps: [], viaSi: [], legs: [] }, src = {};
+    rs.forEach(function (r, i) {
+      fixSi(r); src[r.src] = 1;
+      var base = out.coords.length, v = pts[i + 1], lastLeg = i === rs.length - 1;
+      r.steps.forEach(function (sp, k) {
+        var q = {}; for (var x in sp) q[x] = sp[x]; q.si = sp.si + base;
+        if (!lastLeg) { q.text = String(q.text || '').replace(/목적지/g, '경유지'); q.voice = String(q.voice || '').replace(/목적지/g, '경유지'); }
+        if (k === 0 && i > 0) { var pv = out.steps[out.steps.length - 1]; pv.distance = q.distance; pv.time = q.time; return; }   /* 다음 구간의 「출발」은 경유지 안내에 합침 */
+        if (k === r.steps.length - 1 && !lastLeg) { q.text = '경유지 ' + v.no + ' · ' + v.name; q.voice = '경유지 ' + v.no + ', ' + v.name; q.icon = '📍'; q.si = base + r.coords.length - 1; q.distance = q.time = 0; }
+        out.steps.push(q);
+      });
+      out.coords = out.coords.concat(r.coords);
+      if (!lastLeg) out.viaSi.push(out.coords.length - 1);
+      out.distance += r.distance; out.duration += r.duration;
+      out.legs.push({ to: (i ? '경유' + pts[i].no : '출발') + ' → ' + (lastLeg ? '도착' : '경유' + v.no + ' ' + v.name), d: r.distance, t: r.duration });
+    });
+    out.src = src.osrm ? 'osrm' : src.valhalla ? 'valhalla' : 'kakao';
+    return out;
+  }
+  function route(a, b, mode, quiet, noKakao, via) {
+    if (!a || !b) return Promise.resolve(null);
+    if (!quiet) A().toast('경로를 계산하는 중…');
+    var pts = [a].concat(via || [], [b]), rs = [];
+    function next() {
+      var i = rs.length; if (i >= pts.length - 1) return Promise.resolve(join(rs, pts, mode));
+      return leg(pts[i], pts[i + 1], mode, noKakao).then(function (r) {
+        if (!r) return null;   /* 한 구간이라도 없으면 경로 없음 */
+        rs.push(r);
+        var wait = rs.length < pts.length - 1 && (r.src === 'valhalla' || r.src === 'osrm') ? 500 : 0;   /* 공개 서버는 천천히 */
+        return new Promise(function (ok) { setTimeout(ok, wait); }).then(next);
+      });
+    }
+    return next().then(function (r) {
       if (!r && !quiet) A().toast('경로를 찾지 못했습니다 (인터넷 확인, 도로에서 너무 먼 위치일 수 있습니다)');
       return r;
     });
@@ -375,13 +452,15 @@
   function trim(la, lo, spd) {
     var c = st.route.coords, best = 1e9, bi = st.ci, bt = 0, from = Math.max(0, st.ci - 3), base = st.cum[st.ci] || 0;
     var ahead = 400 + Math.max(0, spd || 0) * 8;
-    for (var i = from; i < c.length - 1; i++) {
+    /* v7.0 다음 경유지에 닿기 전에는 그 뒤 구간으로 넘어가지 않음 (같은 길로 되돌아 나올 때 경유지를 건너뛰지 않게) */
+    var hi = st.via.length && st.route.viaSi && st.route.viaSi.length ? st.route.viaSi[0] : c.length - 1; from = Math.max(0, Math.min(from, hi - 1));
+    for (var i = from; i < hi; i++) {
       if (st.cum[i] - base > ahead) break;
       var q = segP(la, lo, c[i], c[i + 1]); if (q[0] < best - 0.5) { best = q[0]; bi = i; bt = q[1]; }
     }
     if (best >= 80) {   /* 앞쪽에 없으면(터널·GPS 끊김 뒤) 넓게 찾되 아주 가까울 때만 인정 */
       var b2 = 1e9, i2 = -1, t2 = 0;
-      for (var j = from; j < Math.min(c.length - 1, st.ci + 2000); j++) { var q2 = segP(la, lo, c[j], c[j + 1]); if (q2[0] < b2) { b2 = q2[0]; i2 = j; t2 = q2[1]; } }
+      for (var j = from; j < Math.min(hi, st.ci + 2000); j++) { var q2 = segP(la, lo, c[j], c[j + 1]); if (q2[0] < b2) { b2 = q2[0]; i2 = j; t2 = q2[1]; } }
       if (b2 < 30) { best = b2; bi = i2; bt = t2; }
     }
     if (best < 80) st.ci = bi; else bt = 0;
@@ -426,11 +505,6 @@
   function useRoute(r) {
     st.route = r; st.steps = r.steps; st.idx = 1; st.said = {}; st.ci = 0; st.offCnt = 0; st.pg = 0;
     var c = r.coords; st.cum = [0]; for (var i = 1; i < c.length; i++) st.cum.push(st.cum[i - 1] + distM(c[i - 1][1], c[i - 1][0], c[i][1], c[i][0]));
-    var lastSi = 0;
-    r.steps.forEach(function (sp) {   /* OSRM은 갈림길의 경로 위 번호가 없어서 가장 가까운 점(앞쪽으로)을 찾음 */
-      if (sp.si == null) { var b = 1e9, bi = lastSi; for (var j = lastSi; j < c.length; j++) { var d = distM(sp.loc[1], sp.loc[0], c[j][1], c[j][0]); if (d < b) { b = d; bi = j; } if (d < 2) break; } sp.si = bi; }
-      lastSi = sp.si;
-    });
     draw(); hzLoad(r);
   }
   function draw() {
@@ -445,7 +519,7 @@
       map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     }
     st.markers.forEach(function (m) { m.remove(); }); st.markers = [];
-    [['s', '출', st.start], ['e', '도', st.end]].forEach(function (x) {
+    [['s', '출', st.start]].concat(st.via.map(function (v) { return ['v', String(v.no), v]; }), [['e', '도', st.end]]).forEach(function (x) {
       if (!x[2]) return;
       var el = document.createElement('div'); el.className = 'nv-flag ' + x[0]; el.textContent = x[1];
       st.markers.push(new maplibregl.Marker({ element: el }).setLngLat([x[2].lng, x[2].lat]).addTo(map));
@@ -510,6 +584,34 @@
     for (var i = from; i < to; i++) { var d = segD(la, lo, c[i], c[i + 1]); if (d < best) { best = d; if (d < 5) break; } }
     return best;
   }
+  /* 지금 위치에서 남은 경유지 → 도착지로 다시 계산 */
+  function reroute(pos) {
+    var a = st.start, b = st.end, v = st.via, md = st.mode;
+    route(a, b, md, true, false, v).then(function (r) {
+      if (!st.guiding || st.start !== a || st.end !== b || st.via !== v) return;
+      if (r) { st.alt = {}; st.alt[md] = r; useRoute(r); A().toast('새 경로로 안내합니다'); }
+      bar(pos);
+    });
+  }
+  /* v7.0 경유지 도착: 경유지 또는 그 앞 도로에서 40m(빠르거나 GPS가 흔들리면 조금 더) 안 */
+  function viaCheck(la, lo, spd, acc) {
+    var v = st.via[0], q = st.route.viaSi && st.route.viaSi.length ? st.route.coords[st.route.viaSi[0]] : null, lim = Math.max(40, Math.min(80, acc * 1.5), spd * 1.5);
+    if (Math.min(distM(la, lo, v.lat, v.lng), q ? distM(la, lo, q[1], q[0]) : 1e9) > lim) return;
+    if (st.route.viaSi) st.route.viaSi = st.route.viaSi.slice(1);
+    st.start = { name: '현재 위치', lat: la, lng: lo, cur: true };
+    st.via = st.via.slice(1); st.alt = {}; st.alt[st.mode] = st.route;   /* 다른 종류 경로는 지난 경유지가 들어 있어 버림 */
+    var nx = st.via[0];
+    say('경유지 ' + v.no + '에 도착했습니다. 다음은 ' + (nx ? '경유지 ' + nx.no + ', ' + nx.name : '목적지') + '입니다.');
+    A().toast('📍 경유지 ' + v.no + ' 도착 · ' + v.name);
+  }
+  function viaSkip() {
+    var v = st.via[0]; if (!v) return;
+    var pos = st.prev || [st.start.lat, st.start.lng];
+    st.start = { name: '현재 위치', lat: pos[0], lng: pos[1], cur: true }; if (st.route.viaSi) st.route.viaSi = st.route.viaSi.slice(1);
+    st.via = st.via.slice(1); st.lastReroute = Date.now(); st.offCnt = 0;
+    A().toast('경유지 ' + v.no + '을 건너뛰고 다시 계산합니다');
+    reroute(pos);
+  }
   function onPos(p) {
     if (!st.guiding || !st.route) return;
     var la = p.coords.latitude, lo = p.coords.longitude, spd = p.coords.speed || 0, gh = p.coords.heading;
@@ -520,9 +622,10 @@
     /* v4.5 갈림길 넘기기: 경로 위 진행 위치가 갈림길을 10m 넘게 지나면 다음으로 (예전: 갈림길 25m 안에 GPS가 찍혀야만 → 고속에서 놓쳐 안내가 멈추던 문제) */
     var tr = trim(la, lo, spd), cp = tr.snap || [la, lo];   /* v6.8 경로 가까이면 차를 경로 위에 */
     carMarker(cp[0], cp[1]); camera(cp[0], cp[1], true);
+    if (st.via.length) viaCheck(la, lo, spd, p.coords.accuracy || 0);
     while (st.idx < st.steps.length - 1 && st.pg > st.cum[st.steps[st.idx].si] + 10) st.idx++;
     var end = st.end, left = distM(la, lo, end.lat, end.lng);
-    if (left < 30) { if (!st.said.arr) { st.said.arr = 1; say('목적지 근처에 도착했습니다. 안내를 마칩니다.'); } bar(null, true); return; }
+    if (left < 30 && !st.via.length) { /* v7.0 경유지가 남았으면 도착이 아님 (같은 곳으로 돌아오는 출장) */ if (!st.said.arr) { st.said.arr = 1; say('목적지 근처에 도착했습니다. 안내를 마칩니다.'); } bar(null, true); return; }
     /* 경로에서 80m 넘게 벗어나면 다시 계산 (30초에 한 번까지) */
     /* 다시 탐색: 경로 선에서 (60m 또는 GPS 오차의 2배) 넘게 떨어진 위치가 2번 연속일 때만 · 오차 100m 넘는 위치는 무시 */
     var acc = p.coords.accuracy || 0, offD = offRoute(la, lo), lim = Math.max(60, acc * 2);
@@ -531,7 +634,7 @@
       st.offCnt = 0;
       st.lastReroute = Date.now(); A().toast('경로를 벗어나 다시 계산합니다'); say('경로를 벗어나 다시 계산합니다');
       st.start = { name: '현재 위치', lat: la, lng: lo, cur: true };
-      route(st.start, st.end, st.mode, true).then(function (r) { if (r) { st.alt = {}; st.alt[st.mode] = r; useRoute(r); A().toast('새 경로로 안내합니다'); } bar([la, lo]); });
+      reroute([la, lo]);
       return;
     }
     /* 음성: 빠르면(시속 60km 넘게) 1km·300m 앞, 아니면 500m·150m 앞에서 한 번씩 */
@@ -557,10 +660,12 @@
     el.innerHTML = '<div class="nv-main"><span class="nv-turn">' + t[1] + '</span><span class="nv-txt">' + (arrived ? '' : '<span class="nv-dist">' + fmtD(dNext) + '</span>') + '<b>' + esc(t[0]) + '</b>' +
       '<span class="nv-sum">' + esc(st.end.name) + (st.hzNext ? ' <span class="nv-hz">' + st.hzNext + '</span>' : '') + '</span></span>' +
       '<button class="nv-voice" id="nbVoice" title="음성 안내 켜기·끄기">' + (st.voice ? '🔊' : '🔇') + '</button></div>' +
+      (st.via.length && !arrived ? '<div class="nv-next">📍 경유' + st.via[0].no + ' <b>' + esc(st.via[0].name) + '</b>' + (st.route.viaSi && st.route.viaSi.length ? ' <span>' + fmtD(Math.max(0, st.cum[st.route.viaSi[0]] - pg)) + '</span>' : '') + '<button class="btn sm" id="nbSkip">건너뛰기</button></div>' : '') +
       '<div class="row">' + (st.follow ? '' : '<button class="btn primary" id="nbMe">🚗 현위치</button>') + '<button class="btn" id="nbFit">경로 전체</button><button class="btn" id="nbInfo">길찾기 창</button><button class="btn danger" id="nbEnd" style="margin-left:auto">안내 끝내기</button></div>';
     el.querySelector('#nbVoice').onclick = function () { setVoice(!st.voice); this.textContent = st.voice ? '🔊' : '🔇'; };
     el.querySelector('#nbFit').onclick = function () { st.follow = false; navMode(true); fitRoute(); bar(pos, arrived); };
     var me = el.querySelector('#nbMe'); if (me) me.onclick = function () { st.follow = true; var q = st.prev || (pos ? pos : null); if (q) camera(q[0], q[1]); bar(pos, arrived); };
+    var sk = el.querySelector('#nbSkip'); if (sk) sk.onclick = viaSkip;
     el.querySelector('#nbInfo').onclick = function () { open({ noAuto: true }); };
     el.querySelector('#nbEnd').onclick = function () { stop(); clearRoute(); A().toast('안내를 끝냈습니다'); };
     bindDrag(el);
