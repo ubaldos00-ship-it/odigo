@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v7.2';
+  var APP_VERSION = 'v7.3';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -589,10 +589,28 @@
       return '<label class="div-opt" style="--c:' + d.color + '"><input type="checkbox" name="pdiv" value="' + d.id + '"' + (on.indexOf(d.id) >= 0 ? ' checked' : '') + '><span>' + esc(d.name) + '</span></label>';
     }).join('') + '</div>';
   }
+  /* v7.3 처음 설정 창에 붙이는 안내: 설정이 사라져 보일 때 원인을 화면만 보고 알 수 있게 함.
+     SETUP_KEY(localStorage) = 설정을 저장했다는 표시(날짜·버전만, 닉네임 없음) */
+  var SETUP_KEY = 'odigo_setup';
+  function whereOpen() {
+    var ua = navigator.userAgent || '', app = navigator.standalone === true;
+    try { app = app || matchMedia('(display-mode: standalone)').matches; } catch (e) {}
+    if (app) return '홈 화면 앱';
+    return /KAKAOTALK/i.test(ua) ? '카카오톡 안' : /NAVER\(inapp/i.test(ua) ? '네이버 앱 안' : /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /Whale/.test(ua) ? '웨일' : /EdgA?|EdgiOS/.test(ua) ? '엣지' : /CriOS|Chrome/.test(ua) ? '크롬' : /Safari/.test(ua) ? '사파리' : '브라우저';
+  }
+  function firstNotice(el) {
+    if (!el) return;
+    var w = whereOpen(), mark = loadJSON(SETUP_KEY, null), ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var h = '';
+    if (mark && mark.at) h += '<p class="warn">이 앱에서 ' + esc(String(mark.at).slice(0, 10)) + '에 저장한 설정을 찾지 못했습니다. 이 화면을 캡처해서 알려 주세요.</p>';
+    if (w !== '홈 화면 앱') h += '<p class="warn">📱 ' + (ios ? '홈 화면 앱으로 쓰려면 <b>먼저 「홈 화면에 추가」</b>를 하고, 그 앱에서 설정하세요. 아이폰은 ' + w + '와 홈 화면 앱의 저장공간이 따로입니다.' : '<b>늘 같은 앱으로</b> 여세요. 크롬·삼성 인터넷·카카오톡은 저장공간이 서로 따로입니다.') + '</p>';
+    el.innerHTML = h + '<p class="muted" id="pfWhere">연 곳: ' + w + ' · ' + APP_VERSION + '</p>';
+    if (window.OdigoStore && OdigoStore.createdAt) OdigoStore.createdAt().then(function (t) { var x = el.querySelector('#pfWhere'); if (x && t) x.textContent += ' · 저장소 만든 때 ' + String(t).slice(5, 16).replace('T', ' '); });
+  }
   function openProfile(first) {
     var p = db.profile || {};
     var body = openSheet(first ? '어디고에 오신 것을 환영합니다' : '⚙ 내 설정',
-      (first ? '<p class="muted">처음 한 번만 설정합니다. 나중에 ⓘ › 내 설정에서 바꿀 수 있습니다.</p>' : '') +
+      (first ? '<p class="muted">처음 한 번만 설정합니다. 나중에 ⓘ › 내 설정에서 바꿀 수 있습니다.</p><div id="pfNote"></div>' : '') +
       '<label class="fld">닉네임</label><input class="inp" id="pfNick" maxlength="12" value="' + esc(p.nickname || '') + '" placeholder="예: 현장하늘" autocomplete="nickname">' +
       '<p class="muted">텐아르 게임에서 쓰는 이름을 넣어 주세요. 어디고 화면과 카톡·문자 메시지에 이 이름이 들어갑니다.</p>' +
       '<label class="fld">주요업무분야 (여러 개 고를 수 있음)</label>' + divRadios(p.divisions && p.divisions.length ? p.divisions : p.division) +
@@ -603,9 +621,11 @@
         '<p class="muted">「출장다녀오겠습니다」에서 문자 받는 번호의 기본값과, 카톡 공유 때 고를 방 이름 안내에 씁니다. 보내기 전에 바꿀 수 있습니다.</p>' +
         '<p class="muted">※ 카카오톡은 사생활 보호를 위해 웹·앱이 <b>정해진 단체방으로 자동 전송하는 기능을 제공하지 않습니다</b>(공식 공유는 매번 방을 직접 고름). 그래서 방 이름을 화면에 크게 보여 주고, 문구는 미리 복사해 둡니다.</p>' +
         '<div class="row"><button class="btn full" id="pfPins" type="button">📍 업무별 핀 모양·색·이름표 설정</button></div>') +
-      '<div class="row"><button class="btn primary full" id="pfSave" disabled>' + (first ? '저장하고 시작' : '저장') + '</button></div>',
+      '<p class="warn" id="pfErr" hidden></p>' +
+      '<div class="row pf-save"><button class="btn primary full" id="pfSave" disabled>' + (first ? '저장하고 시작' : '저장') + '</button></div>',
       { lock: !!first });
-    var nick = body.querySelector('#pfNick'), btn = body.querySelector('#pfSave');
+    if (first) firstNotice(body.querySelector('#pfNote'));
+    var nick = body.querySelector('#pfNick'), btn = body.querySelector('#pfSave'), tried = false;
     function check() { btn.disabled = !(nick.value.trim() && body.querySelector('input[name="pdiv"]:checked')); }
     var order = (p.divisions || []).slice();
     body.querySelectorAll('input[name="pdiv"]').forEach(function (r) { r.addEventListener('change', function () { order = order.filter(function (x) { return x !== r.value; }); if (r.checked) order.push(r.value); }); });
@@ -625,9 +645,16 @@
         createdAt: (db.profile && db.profile.createdAt) || nowIso(), updatedAt: nowIso() });
       activeDiv = null; mapFilter = null;
       persist();
-      closeSheet(true);
-      toast('저장했습니다');
-      if (first) openHome(d);
+      function done() { closeSheet(true); if (first) openHome(d); }
+      if (tried) { done(); toast('저장하지 못한 채로 시작합니다. 닫으면 설정이 사라집니다'); return; }
+      /* v7.3 저장소에서 다시 읽어 확인한 뒤에만 「저장했습니다」 */
+      btn.disabled = true; btn.textContent = '저장 확인 중…';
+      (window.OdigoStore && OdigoStore.checkProfile ? OdigoStore.checkProfile(db) : Promise.resolve(false)).then(function (ok) {
+        if (ok) { saveJSON(SETUP_KEY, { at: nowIso(), v: APP_VERSION }); done(); toast('저장했습니다'); return; }
+        tried = true; btn.disabled = false; btn.textContent = '저장 없이 시작';
+        var er = body.querySelector('#pfErr'); er.hidden = false;
+        er.textContent = '이 기기에 저장하지 못했습니다. 사생활 보호(시크릿) 모드인지, 저장공간이 남았는지 확인하세요. (연 곳: ' + whereOpen() + (storeStatus ? ' · ' + storeStatus : '') + ')';
+      });
     });
   }
 
@@ -2370,6 +2397,7 @@
       if (r.status === 'migratefail') toast('새 저장소로 옮기지 못해 예전 방식으로 저장합니다 (자료는 그대로)');
       if (r.unreadable) toast('열 수 없는 기록 ' + r.unreadable + '건은 지우지 않고 보관 중입니다');
       if (r.status === 'nocrypto' || r.status === 'keylost' || r.status === 'legacyfail') { $('btnInfo').click(); return; }
+      if (db.profile && !loadJSON(SETUP_KEY, null)) saveJSON(SETUP_KEY, { at: db.profile.updatedAt || nowIso(), v: APP_VERSION });
       backupRemind();
       if (!db.profile && !OPENED_BY_PIN) openProfile(true);
       else if (db.profile) setTimeout(iosSafariTip, 1200);   /* v6.1 처음 설정 창과 겹치지 않게: 설정이 끝난 뒤 다음 열 때 */

@@ -1,3 +1,4 @@
+/* 어디고 v7.3 (2026-12-23) — 내 설정을 저장한 뒤 다시 읽어 확인(checkProfile), 창 두 개가 동시에 처음 열릴 때 키를 덮어쓰지 않게 함 */
 /* 어디고 v5.1 — 조사표 저장소 추가 (odigo_db version 2)
      surveys : { id, siteId, task, period, formId, formVer, status, rev, at, iv, ct }
                id = 핀ID|업무|기간 (예: abc|agri/livestock|2026-03) → 같은 핀·업무·기간은 언제나 한 건(두 번 눌러도 중복 없음)
@@ -193,6 +194,20 @@
     chain = chain.then(function () { return MODE === 'legacy' ? writeLegacy(d) : writeChanges(d); }).catch(report);
     return chain;
   }
+  /* v7.3 내 설정이 정말 저장됐는지: 바로 쓰고, 저장된 키와 기록을 DB에서 다시 꺼내 비교 → true/false (6초 넘으면 false) */
+  function checkProfile(data) {
+    if (blocked) return Promise.resolve(false);
+    save(data);
+    var want = JSON.stringify(data.profile);
+    var p = flush().then(function () {
+      if (MODE === 'legacy') { var raw = rawGet(VAULT_KEY); return raw ? decryptVault(JSON.parse(raw), legacyKey).then(function (d) { return JSON.stringify(d.profile) === want; }) : false; }
+      return Promise.all([metaGet('key'), openDB2().then(function (d) { return rq(d.transaction('kv', 'readonly').objectStore('kv').get('profile')); })]).then(function (r) {
+        if (!r[0] || !r[1]) return false;
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(r[1].iv) }, r[0], unb64(r[1].ct)).then(function (pt) { return dec.decode(pt) === want; });
+      });
+    }).catch(function () { return false; });
+    return Promise.race([p, new Promise(function (ok) { setTimeout(function () { ok(false); }, 6000); })]);
+  }
   function report(e) { try { if (api.onError) api.onError(e); } catch (x) {} }
   window.addEventListener('pagehide', function () { if (pending) flush(); });
   document.addEventListener('visibilitychange', function () { if (document.hidden && pending) flush(); });
@@ -343,7 +358,12 @@
   }
   function newKey() {
     return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']).then(function (nk) {
-      return metaPut('key', nk).then(function () { return metaGet('key'); });   /* 실제로 저장됐는지 다시 읽어 확인 */
+      /* v7.3 창 두 개가 동시에 처음 열리면 나중 창이 앞 창의 키를 덮어써 앞 창 자료를 못 열게 되던 문제 → 이미 있으면 그 키를 씀 */
+      return openDB2().then(function (d) {
+        var tx = d.transaction('meta', 'readwrite'), os = tx.objectStore('meta'), g = os.get('key');
+        g.onsuccess = function () { if (!g.result) os.put(nk, 'key'); };
+        return txDone(tx);
+      }).then(function () { return metaGet('key'); });   /* 실제로 저장됐는지 다시 읽어 확인 */
     }).then(function (k) {
       if (!k) throw err('nokey');
       KEY = k;
@@ -633,7 +653,7 @@
 
   api = window.OdigoStore = {
     CRYPTO_OK: CRYPTO_OK, FILE_PASSWORD: FILE_PASSWORD,
-    open: open, save: save, flush: flush, startOver: startOver,
+    open: open, checkProfile: checkProfile, createdAt: function () { return metaGet('state').then(function (x) { return (x && (x.createdAt || x.migratedAt)) || ''; }, function () { return ''; }); }, save: save, flush: flush, startOver: startOver,
     isBlocked: function () { return blocked; },
     mode: function () { return MODE; },
     storageInfo: storageInfo, markBackup: markBackup, backupInfo: backupInfo,
