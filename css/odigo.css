@@ -921,3 +921,14 @@ body.nav-mode .wx-chip, body.sr-open .wx-chip, body.lp-open .wx-chip { display: 
 
 /* v7.3 설정 창 저장 버튼은 늘 아래에 보이게 (작은 폰에서 버튼이 화면 밖으로 밀리던 문제) */
 .pf-save { position: sticky; bottom: -18px; background: #fff; padding: 8px 0 10px; margin-bottom: 0; }
+
+/* ═════════ v7.4 미세먼지 (환경부 등급 색: 좋음 파랑·보통 초록·나쁨 주황·매우 나쁨 빨강) ═════════ */
+.wx-t.aq0 { background: #1971c2; } .wx-t.aq1 { background: #2b8a3e; } .wx-t.aq2 { background: #c2410c; } .wx-t.aq3 { background: #c92a2a; }
+.wx-t { white-space: nowrap; }
+.wx-aqs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wx-aq { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 5px; background: #f6f8fa; border-radius: 10px; padding: 8px 10px; }
+.wx-aq small { font-size: 11px; color: var(--soft); font-weight: 700; } .wx-aq small:first-child { flex-basis: 100%; font-size: 12.5px; }
+.wx-aq small span { font-weight: 500; }
+.wx-aq b { font-size: 22px; font-weight: 900; } .wx-aq .wx-t { margin-left: auto; font-size: 12.5px; padding: 2px 8px; align-self: center; }
+.wx-h .wx-t { margin-top: auto; }
+.wx-da { grid-column: 2 / -1; font-size: 11.5px; color: var(--soft); font-weight: 700; } .wx-da:empty { display: none; }

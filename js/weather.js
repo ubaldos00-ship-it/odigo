@@ -1,4 +1,4 @@
-/* 어디고 v6.8 — 날씨 (v6.9 날씨 창 맨 위 아이콘 버튼)
+/* 어디고 v6.8 — 날씨 (v6.9 날씨 창 맨 위 아이콘 버튼, v7.4 미세먼지)
    · 지도 왼쪽 위 작은 표시: 현재 위치(못 받으면 지도 가운데)의 지금 기온·날씨 아이콘·오늘 최고/최저, 비·눈·강풍이면 표시
    · 누르면 날씨 창: 지금(체감·습도·바람·구름), 오늘·내일 시간별(48시간), 7일 예보, 기상청 위성·레이더 바로가기
    · 자료: Open-Meteo 예보 API(키 없음·무료, 여러 수치예보 모델을 합친 값) — 좌표만 보냄(이름·기록은 보내지 않음)
@@ -60,6 +60,50 @@
     });
   }
 
+  /* ───── v7.4 미세먼지 ─────
+     · 자료: Open-Meteo 대기질 API(키 없음) — 유럽 코페르니쿠스 CAMS 예측 모델 값. 측정소 실측이 아님. 좌표만 보냄
+     · 등급: 환경부 기준(㎍/㎥) 미세(PM10) 30·80·150, 초미세(PM2.5) 15·35·75
+     · 1시간 자료라 30분 보관. 못 받아도 날씨는 그대로 보임 */
+  var AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality', airCache = {};
+  var GR = ['좋음', '보통', '나쁨', '매우 나쁨'];
+  function num(v) { return v != null && !isNaN(v); }
+  function grade(v, lim) { if (!num(v)) return -1; v = Math.round(v); return v <= lim[0] ? 0 : v <= lim[1] ? 1 : v <= lim[2] ? 2 : 3; }
+  function g10(v) { return grade(v, [30, 80, 150]); }
+  function g25(v) { return grade(v, [15, 35, 75]); }
+  function gAll(a, b) { return Math.max(g10(a), g25(b)); }   /* 둘 중 나쁜 쪽, 둘 다 없으면 -1 */
+  function loadAir(lat, lng, force) {
+    var k = Math.round(lat / CELL) + '_' + Math.round(lng / CELL), c = airCache[k];
+    if (c && !force && Date.now() - c.at < 2 * TTL) return Promise.resolve(c.d);
+    return fetch(AIR + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) + '&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=5&timezone=Asia%2FSeoul')
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }).then(function (d) {
+        if (!d || !d.current || !d.hourly || !d.hourly.time) throw new Error('data');
+        var a = { p10: d.current.pm10, p25: d.current.pm2_5, h: {}, day: {} }, sum = {};
+        d.hourly.time.forEach(function (t, i) {
+          var x = d.hourly.pm10[i], y = d.hourly.pm2_5[i], q = t.slice(0, 10);
+          a.h[t.slice(0, 13)] = [x, y];
+          if (num(x) && num(y)) { var z = sum[q] || (sum[q] = [0, 0, 0]); z[0] += x; z[1] += y; z[2]++; }
+        });
+        /* 하루 평균: 12시간 넘게 있을 때만 */
+        Object.keys(sum).forEach(function (q) { var z = sum[q]; if (z[2] >= 12) a.day[q] = [z[0] / z[2], z[1] / z[2]]; });
+        airCache[k] = { at: Date.now(), d: a };
+        return a;
+      });
+  }
+  function airTag(g) { return g < 0 ? '' : '<i class="wx-t aq' + g + '">먼지 ' + GR[g] + '</i>'; }
+  function airBox(nm, sub, v, g) {
+    return '<div class="wx-aq"><small>' + nm + ' <span>' + sub + '</span></small><b>' + r0(v) + '</b><small>㎍/㎥</small>' + (g < 0 ? '' : '<i class="wx-t aq' + g + '">' + GR[g] + '</i>') + '</div>';
+  }
+  /* 날씨 창의 빈자리(지금·시간별·일별)를 채움 — 창을 다시 그리지 않음 */
+  function fillAir(el, a) {
+    var box = el.querySelector('#wxAir'); if (!box) return;
+    if (!a) { box.innerHTML = '<p class="muted">미세먼지를 불러오지 못했습니다.</p>'; return; }
+    var g = gAll(a.p10, a.p25);
+    box.innerHTML = '<div class="wx-aqs">' + airBox('미세먼지', 'PM10', a.p10, g10(a.p10)) + airBox('초미세먼지', 'PM2.5', a.p25, g25(a.p25)) + '</div>' +
+      (g >= 2 ? '<div class="wx-warn">😷 미세먼지 ' + GR[g] + '. 야외 조사 때 보건용 마스크(KF80 이상)를 쓰세요.</div>' : '');
+    el.querySelectorAll('[data-ah]').forEach(function (x) { var v = a.h[x.getAttribute('data-ah')], q = v ? gAll(v[0], v[1]) : -1; if (q >= 0) { x.className = 'wx-t aq' + q; x.textContent = q === 3 ? '매우' : GR[q]; } });
+    el.querySelectorAll('[data-ad]').forEach(function (x) { var v = a.day[x.getAttribute('data-ad')]; if (v) x.innerHTML = '미세 <i class="wx-t aq' + g10(v[0]) + '">' + GR[g10(v[0])] + '</i> 초미세 <i class="wx-t aq' + g25(v[1]) + '">' + GR[g25(v[1])] + '</i>'; });
+  }
+
   /* 위치: GPS(10분 안 값 허용) → 안 되면 지도 가운데 */
   function where() {
     return new Promise(function (res) {
@@ -83,7 +127,7 @@
       if (soon) tags.push('<i class="wx-t rn">' + soon + '시간 뒤 ' + (isSnow(h.weather_code[i0 + soon]) ? '눈' : '비') + '</i>');
     }
     return '<span class="wx-i">' + w[0] + '</span><b>' + r0(c.temperature_2m) + '°</b>' +
-      '<small><em class="hi">' + r0(dl.temperature_2m_max[0]) + '°</em>/<em class="lo">' + r0(dl.temperature_2m_min[0]) + '°</em></small>' + tags.join('');
+      '<small><em class="hi">' + r0(dl.temperature_2m_max[0]) + '°</em>/<em class="lo">' + r0(dl.temperature_2m_min[0]) + '°</em></small>' + tags.join('') + (d.air ? airTag(gAll(d.air.p10, d.air.p25)) : '');
   }
   function nowIdx(h) {
     var now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 13);
@@ -105,7 +149,8 @@
     busy = true; ensureChip();
     where().then(function (p) {
       if (!p) throw new Error('nopos');
-      return load(p.lat, p.lng, force).then(function (d) { cur = { lat: p.lat, lng: p.lng, gps: p.gps, d: d }; chip.innerHTML = chipHtml(d); chip.classList.toggle('mc', !p.gps); chip.title = (p.gps ? '현재 위치' : '지도 가운데') + ' 날씨 · 누르면 자세히'; });
+      return load(p.lat, p.lng, force).then(function (d) { cur = { lat: p.lat, lng: p.lng, gps: p.gps, d: d }; chip.innerHTML = chipHtml(d); chip.classList.toggle('mc', !p.gps); chip.title = (p.gps ? '현재 위치' : '지도 가운데') + ' 날씨 · 누르면 자세히';
+        loadAir(p.lat, p.lng, force).then(function (a) { d.air = a; if (cur && cur.d === d) chip.innerHTML = chipHtml(d); }, function () {}); });
     }).catch(function () { if (!cur) chip.innerHTML = '<span class="wx-i">🌡️</span><small>날씨 —</small>'; })
       .then(function () { busy = false; });
   }
@@ -137,7 +182,7 @@
       hrs += '<div class="wx-h' + (hh === 0 ? ' d0' : '') + '"><small>' + (i === i0 ? '지금' : (hh === 0 ? (+t.slice(5, 7)) + '/' + (+t.slice(8, 10)) : hh + '시')) + '</small>' +
         '<span>' + hw[0] + '</span><b>' + r0(h.temperature_2m[i]) + '°</b>' +
         '<em class="' + (pp >= 60 ? 'p hi' : pp >= 30 ? 'p' : 'p lo') + '">' + (pp == null ? '' : '☂' + pp + '%') + '</em>' +
-        (windy(h.wind_speed_10m[i], h.wind_gusts_10m[i]) ? '<em class="w">💨' + r0(h.wind_gusts_10m[i]) + '</em>' : '') + '</div>';
+        (windy(h.wind_speed_10m[i], h.wind_gusts_10m[i]) ? '<em class="w">💨' + r0(h.wind_gusts_10m[i]) + '</em>' : '') + '<i data-ah="' + t.slice(0, 13) + '"></i></div>';
     }
     var days = dl.time.map(function (t, k) {
       var dw = wx(dl.weather_code[k], 1), wd = '일월화수목금토'.charAt(new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10))).getUTCDay());
@@ -148,7 +193,7 @@
       if (windy(dl.wind_speed_10m_max[k], dl.wind_gusts_10m_max[k])) ex.push('강풍 ' + r0(dl.wind_gusts_10m_max[k]) + 'm/s');
       return '<div class="wx-d"><b>' + nm + '</b><span>' + dw[0] + ' ' + dw[1] + '</span><em>☂' + r0(dl.precipitation_probability_max[k]) + '%</em>' +
         '<i><em class="lo">' + r0(dl.temperature_2m_min[k]) + '°</em> / <em class="hi">' + r0(dl.temperature_2m_max[k]) + '°</em></i>' +
-        (ex.length ? '<small>' + ex.join(' · ') + '</small>' : '') + '</div>';
+        (ex.length ? '<small>' + ex.join(' · ') + '</small>' : '') + '<div class="wx-da" data-ad="' + t + '"></div></div>';
     }).join('');
     el.innerHTML =
       /* v6.9 주소 옆에 🗺️ 지도 가운데 · 📍 현재 위치 · ↻ 새로 고침 (아이콘 버튼, 예전엔 창 아래쪽) */
@@ -162,21 +207,24 @@
         '<tr><th>습도</th><td>' + r0(c.relative_humidity_2m) + '%</td></tr><tr><th>구름</th><td>' + r0(c.cloud_cover) + '%</td></tr>' +
         '<tr><th>강수</th><td>' + r1(c.precipitation) + 'mm <small class="muted">(지금 15분)</small></td></tr>' +
         '<tr><th>해</th><td>' + String(dl.sunrise[0] || '').slice(11, 16) + ' 뜸 · ' + String(dl.sunset[0] || '').slice(11, 16) + ' 짐</td></tr></table>' +
+      '<h4 class="pi-h">미세먼지 <small class="muted">(지금 · 예측 모델 값)</small></h4><div id="wxAir"><p class="muted">미세먼지를 불러오는 중…</p></div>' +
       (warn.length ? '<div class="wx-warn">' + warn.map(esc).join('<br>') + '</div>' : '') +
-      '<h4 class="pi-h">시간별 <small class="muted">(옆으로 밀기 · ☂ 비 올 확률)</small></h4><div class="wx-hrs">' + hrs + '</div>' +
-      '<h4 class="pi-h">7일 예보</h4><div class="wx-days">' + days + '</div>' +
+      '<h4 class="pi-h">시간별 <small class="muted">(옆으로 밀기 · ☂ 비 올 확률 · 맨 아래 미세먼지)</small></h4><div class="wx-hrs">' + hrs + '</div>' +
+      '<h4 class="pi-h">7일 예보 <small class="muted">(미세먼지는 5일까지 · 하루 평균)</small></h4><div class="wx-days">' + days + '</div>' +
       /* v6.9 장기 예보: 누를 때만 받음 (8~16일 일별 + 3개월 주별 경향) */
       '<button type="button" class="btn full wx-longb" id="wxLong">📅 장기 예보 보기 (16일 · 3개월)</button><div id="wxLongOut"></div>' +
-      '<h4 class="pi-h">기상청 바로가기</h4><div class="row">' +
+      '<h4 class="pi-h">기상청·에어코리아 바로가기</h4><div class="row">' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/image/sat/gk2a.do">🛰️ 위성 영상</button>' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/image/radar.do">📡 레이더(비구름)</button>' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/special-report/overall.do">⚠️ 특보</button>' +
-        '<button class="btn sm" data-wl="https://www.weather.go.kr/w/weather/forecast/mid-term.do">📆 중기예보</button></div>' +
-      '<div class="src">예보 자료 Open-Meteo(여러 기관 수치예보 모델 종합) · 기상청 동네예보와 몇 도 다를 수 있음 · ' + new Date(Date.now()).toTimeString().slice(0, 5) + ' 조회</div>';
+        '<button class="btn sm" data-wl="https://www.weather.go.kr/w/weather/forecast/mid-term.do">📆 중기예보</button>' +
+        '<button class="btn sm" data-wl="https://www.airkorea.or.kr/">😷 에어코리아(측정값)</button></div>' +
+      '<div class="src">예보 자료 Open-Meteo(여러 기관 수치예보 모델 종합) · 기상청 동네예보와 몇 도 다를 수 있음 · 미세먼지는 유럽 코페르니쿠스(CAMS) 예측 모델 값(Open-Meteo 제공)이라 가까운 측정소 값과 다를 수 있음 · ' + new Date(Date.now()).toTimeString().slice(0, 5) + ' 조회</div>';
+    loadAir(pos.lat, pos.lng, pos.fresh).then(function (a) { d.air = a; if (el.isConnected) fillAir(el, a); if (cur && cur.d === d && chip) chip.innerHTML = chipHtml(d); }, function () { fillAir(el, null); });
     if (app0() && !pos.name) app0().reverseGeocode(pos.lat, pos.lng).then(function (a) { var x = body.querySelector('#wxWhere'); if (a && x) x.innerHTML = (pos.gps ? '📍 ' : '🗺️ ') + esc(a) + ' <small class="muted">' + (pos.gps ? '현재 위치' : '지도 가운데') + '</small>'; }, function () {});
     body.querySelector('#wxMc').addEventListener('click', function () { var m = A().map.getCenter(); openSheet({ lat: m.lat, lng: m.lng, gps: false }); });
     body.querySelector('#wxMe').addEventListener('click', function () { el.innerHTML = '<p class="muted">현재 위치 확인 중…</p>'; where().then(function (p2) { if (p2) load(p2.lat, p2.lng).then(function (d2) { render(body, p2, d2); }); }); });
-    body.querySelector('#wxRe').addEventListener('click', function () { el.innerHTML = '<p class="muted">새로 받는 중…</p>'; load(pos.lat, pos.lng, true).then(function (d2) { render(body, pos, d2); if (pos.gps) { cur = { lat: pos.lat, lng: pos.lng, gps: true, d: d2 }; if (chip) chip.innerHTML = chipHtml(d2); } }); });
+    body.querySelector('#wxRe').addEventListener('click', function () { el.innerHTML = '<p class="muted">새로 받는 중…</p>'; load(pos.lat, pos.lng, true).then(function (d2) { pos.fresh = true; render(body, pos, d2); pos.fresh = false; if (pos.gps) { cur = { lat: pos.lat, lng: pos.lng, gps: true, d: d2 }; if (chip) chip.innerHTML = chipHtml(d2); } }); });
     var lb = body.querySelector('#wxLong');
     lb.addEventListener('click', function () {
       var out = body.querySelector('#wxLongOut');
@@ -254,8 +302,9 @@
 
   /* v6.8 출장 가는 곳 날씨: 짧은 한 줄(조사구 카드·길찾기·출장 창) — at(밀리초)이 있으면 그 시각(도착 예정) 날씨 */
   function brief(lat, lng, at) {
-    return load(+lat, +lng).then(function (d) {
-      var h = d.hourly, dl = d.daily, i = nowIdx(h), k = 0;
+    return Promise.all([load(+lat, +lng), Promise.race([loadAir(+lat, +lng).catch(function () { return null; }), new Promise(function (r) { setTimeout(r, 4000); })])]   /* 미세먼지는 4초까지만 기다림 */
+    ).then(function (x) {
+      var d = x[0], air = x[1], h = d.hourly, dl = d.daily, i = nowIdx(h), k = 0;
       if (at) {
         var key = new Date(at + 9 * 3600e3).toISOString().slice(0, 13);
         for (var j = 0; j < h.time.length; j++) if (h.time[j].slice(0, 13) === key) { i = j; break; }
@@ -268,6 +317,7 @@
       var w = wx(c.code, c.day), tags = [];
       if (isSnow(c.code)) tags.push('<i class="wx-t sn">눈</i>'); else if (isRain(c.code) || pp >= 60) tags.push('<i class="wx-t rn">비 ' + pp + '%</i>');
       if (windy(c.ws, c.wg)) tags.push('<i class="wx-t wd">강풍 ' + r0(c.wg) + 'm/s</i>');
+      if (air) { var av = at ? air.h[h.time[i].slice(0, 13)] : [air.p10, air.p25]; if (av) tags.push(airTag(gAll(av[0], av[1]))); }
       return '<span class="wx-i">' + w[0] + '</span><b>' + r0(c.t) + '°</b> ' + w[1] +
         ' <small>최고 <em class="hi">' + r0(dl.temperature_2m_max[k]) + '°</em> 최저 <em class="lo">' + r0(dl.temperature_2m_min[k]) + '°</em> ☂' + pp + '%</small> ' + tags.join('');
     });
