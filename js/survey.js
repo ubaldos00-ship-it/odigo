@@ -5,7 +5,7 @@
    · 운영 일정(SCHEDULE): 가축동향 3·6·9·12월(v5.5, 2026-12-19 사용자 요청 · 이전 3·9월), 축비·농비·농가경제 매월, 생산량 연 1회(작물별 월 추후), 그 밖 미확정
    · v5.1 양식: 2026년 가축동향조사표 3종(돼지 표본·닭 전수·오리 전수) — 원문: 0.pdf센터/R2_업로드_가축동향.zip › gachuk/2026/2026_livestock_trend_form.pdf
      항목 이름·합계 규칙은 두당 gachuk.html(v116) 설정과 같은 키를 씀(나중에 두당 자료 가져오기 1:1)
-     축비(일계부·원부)·생산량(청취·실측)·농비는 다음 단계, 농가경제는 양식 미확보 → 「양식 준비 중」 표시
+     축비 일계부는 v7.5 js/livecost.js (register로 등록). 축비 원부·생산량(청취·실측)·농비는 다음 단계, 농가경제는 양식 미확보 → 「양식 준비 중」 표시
    · 저장하지 않고 닫으면 입력은 drafts 에 암호화 보관 → 다시 열면 이어서 */
 (function () {
   'use strict';
@@ -25,9 +25,8 @@
     'agri/prod': { kind: 'year', note: '작물별 지정 월에 연 1회 (작물별 조사월 미설정)' }
   };
   /* 업무별 연결 양식 (없으면 「양식 준비 중」) */
-  var TASK_FORM = { 'agri/livestock': 'gachuk' };
+  var TASK_FORM = { 'agri/livestock': 'gachuk@2026' };
   var PENDING_NOTE = {
-    'agri/livecost': '축산물생산비 일계부·원부 — 다음 단계에서 연결 (2024년 양식 확인됨)',
     'agri/farmcost': '농작물생산비 — 축비 다음 순서로 연결 (2024년 양식 확인됨)',
     'agri/farmecon': '농가경제 — 양식 미확보. 조사월·저장 구조만 준비',
     'agri/prod': '생산량 청취·실측 — 다음 단계에서 연결 (2025년 양식 확인됨)'
@@ -107,7 +106,7 @@
     }
   };
   var FORMS = { 'gachuk@2026': GACHUK };
-  function formFor(task, period) { var id = TASK_FORM[task]; if (!id) return null; return FORMS[id + '@2026'] || null; }   /* 연도별 양식이 생기면 period 로 고름 */
+  function formFor(task, period) { return FORMS[TASK_FORM[task]] || null; }   /* 연도별 양식이 생기면 period 로 고름 */
   function formOf(formId, ver) { return FORMS[formId + '@' + ver] || null; }
 
   /* 축종 추정: 핀의 「축종」 칸에 돼지·닭·오리가 있으면 그것, 없으면 고르게 함 */
@@ -162,10 +161,12 @@
       var have = r[0], dr = r[1];
       var form = have ? formOf(have.meta.formId, have.meta.formVer) : formFor(task, period);
       if (!form) { A().toast('이 기록의 양식(' + (have ? have.meta.formId + ' ' + have.meta.formVer : '') + ')을 찾지 못했습니다'); return; }
-      var body = have ? JSON.parse(JSON.stringify(have.body)) : blank(form, s, period);
+      Promise.resolve(have ? JSON.parse(JSON.stringify(have.body)) : form.blank ? form.blank(s, task, period) : blank(form, s, period)).then(function (body) {
       var rev = have ? have.meta.rev : 0, status = have ? have.meta.status : 'none';
       if (dr && dr.at > (have ? have.meta.at : 0) && confirm('저장하지 않고 닫은 입력이 있습니다 (' + new Date(dr.at).toLocaleString('ko-KR') + '). 이어서 쓸까요?\n[취소] = 저장된 내용으로 열기')) body = dr.body;
-      render(s, task, period, form, body, rev, status);
+      if (form.render) form.render({ site: s, task: task, period: period, body: body, rev: rev, status: status });   /* v7.5 표가 많은 양식은 자기 화면 */
+      else render(s, task, period, form, body, rev, status);
+      }).catch(function () { A().toast('조사표를 열지 못했습니다'); });
     }, function (e) { A().toast(e && e.code === 'nosurvey' ? '저장소가 예전 방식이라 조사표를 쓸 수 없습니다' : '조사표를 열지 못했습니다'); });
   }
   function blank(form, s, period) {
@@ -283,7 +284,8 @@
 
   window.OdigoSurvey = {
     mountCard: function (el, s) { if (el) el.__site = s; mountCard(el, s); },
-    refreshOpenCard: refreshOpenCard, SCHEDULE: SCHEDULE, FORMS: FORMS, schedOf: schedOf, periodLabel: periodLabel, taskOf: taskOf
+    refreshOpenCard: refreshOpenCard, SCHEDULE: SCHEDULE, FORMS: FORMS, chip: chip, register: function (task, form) { FORMS[form.id + '@' + form.ver] = form; TASK_FORM[task] = form.id + '@' + form.ver; },
+    schedOf: schedOf, periodLabel: periodLabel, taskOf: taskOf
   };
   if (S()) S().onSurveyRemote = function () { refreshOpenCard(); };
 })();
