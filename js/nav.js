@@ -270,7 +270,8 @@
   }
   function summaryHtml() {
     var r = st.route;
-    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small></div>' +
+    return '<div class="gift-sum">🚗 <b>' + esc(modeOf(r.mode).name) + '</b> · <b>' + fmtD(r.distance) + '</b> · 약 <b>' + fmtT(r.duration) + '</b> <small class="muted">(' + (r.src === 'kakao' ? '카카오 경로 · 실시간 교통·회전 제한 반영' : '교통 상황 미반영' + (r.src === 'osrm' ? ' · 보조 서버(빠른 길)' : '') + (KAKAO_RELAY && lsGet(KAKAO_OFF_KEY, '') === kstDay() ? ' · 오늘 카카오 무료 한도 다 씀' : KAKAO_RELAY && kakaoFailAt ? ' · 카카오 연결 안 됨' : '')) + ')</small>' +
+      (r.src === 'kakao' ? '<div class="muted" style="font-size:12px;margin-top:3px">경로 색: ' + [[4, '원활'], [3, '서행'], [2, '지체'], [1, '정체'], [6, '사고'], [0, '정보 없음']].map(function (x) { return '<span style="display:inline-block;width:16px;height:6px;border-radius:3px;vertical-align:middle;background:' + (TS_COL[x[0]] || TS_NONE) + '"></span> ' + x[1]; }).join(' ') + '<br>경로를 계산한 때의 상태입니다</div>' : '') + '</div>' +
       (r.legs && r.legs.length > 1 ? '<div class="nv-legs">' + r.legs.map(function (l) { return '<div><span>' + esc(l.to) + '</span><b>' + fmtD(l.d) + ' · ' + fmtT(l.t) + '</b></div>'; }).join('') + '<small class="muted">경유지에 머무는 시간은 빠져 있습니다.</small></div>' : '') +
       '<div id="nvWx"></div>' +   /* v6.8 도착지 날씨(도착 예정 시각) */
       '<div class="row"><button class="btn primary" id="nvStart" style="flex:1">▶ 안내 시작 (핀 함께 보기)</button><button class="btn" id="nvFit">경로 전체 보기</button></div>' +
@@ -363,9 +364,9 @@
     }).then(function (d) {
       var rt = d && d.routes && d.routes[0];
       if (!rt || rt.result_code !== 0) return null;
-      var c = [], steps = [], gs = [];
+      var c = [], ts = [], steps = [], gs = [];   /* ts[i] = c[i]→c[i+1] 구간의 교통 상태 */
       (rt.sections || []).forEach(function (sec) {
-        (sec.roads || []).forEach(function (rd) { var v = rd.vertexes || []; for (var i = 0; i + 1 < v.length; i += 2) { var p = [v[i], v[i + 1]]; var l = c[c.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) c.push(p); } });
+        (sec.roads || []).forEach(function (rd) { var v = rd.vertexes || []; for (var i = 0; i + 1 < v.length; i += 2) { var p = [v[i], v[i + 1]]; var l = c[c.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) { if (l) ts[c.length - 1] = rd.traffic_state || 0; c.push(p); } } });
         gs = gs.concat(sec.guides || []);
       });
       if (c.length < 2) return null;
@@ -374,7 +375,7 @@
         if (g.type === 101) txt = '목적지 도착';
         steps.push({ text: txt, voice: txt, icon: kIcon(g.type), distance: nx ? nx.distance || 0 : 0, time: nx ? nx.duration || 0 : 0, loc: [g.x, g.y] });
       });
-      return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, steps: steps };
+      return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, ts: ts, steps: steps };
     });
   }
   /* 한 구간(두 지점): 카카오 → Valhalla → OSRM */
@@ -399,7 +400,7 @@
   }
   /* v7.0 구간들을 한 경로로 이어 붙임. viaSi = 경유지마다 경로 위 번호 */
   function join(rs, pts, mode) {
-    var out = { mode: mode, distance: 0, duration: 0, coords: [], steps: [], viaSi: [], legs: [] }, src = {};
+    var out = { mode: mode, distance: 0, duration: 0, coords: [], ts: [], steps: [], viaSi: [], legs: [] }, src = {};
     rs.forEach(function (r, i) {
       fixSi(r); src[r.src] = 1;
       var base = out.coords.length, v = pts[i + 1], lastLeg = i === rs.length - 1;
@@ -410,6 +411,7 @@
         if (k === r.steps.length - 1 && !lastLeg) { q.text = '경유지 ' + v.no + ' · ' + v.name; q.voice = '경유지 ' + v.no + ', ' + v.name; q.icon = '📍'; q.si = base + r.coords.length - 1; q.distance = q.time = 0; }
         out.steps.push(q);
       });
+      for (var t = 0; t < r.coords.length; t++) out.ts.push((r.ts && r.ts[t]) || 0);
       out.coords = out.coords.concat(r.coords);
       if (!lastLeg) out.viaSi.push(out.coords.length - 1);
       out.distance += r.distance; out.duration += r.duration;
@@ -470,7 +472,7 @@
     st.pg = st.cum[bi] + (st.cum[Math.min(bi + 1, c.length - 1)] - st.cum[bi]) * bt;
     var on = best < 25, head = on ? sp : [lo, la];
     var src = A().map.getSource('nv-route');
-    if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [head].concat(c.slice(bi + 1)) } });
+    if (src) src.setData(routeData([head].concat(c.slice(bi + 1)), st.route.ts, bi));
     return { d: best, snap: on ? [sp[1], sp[0]] : null };
   }
   function bearing(a1, o1, a2, o2) {
@@ -507,17 +509,31 @@
     var c = r.coords; st.cum = [0]; for (var i = 1; i < c.length; i++) st.cum.push(st.cum[i - 1] + distM(c[i - 1][1], c[i - 1][0], c[i][1], c[i][0]));
     draw(); hzLoad(r);
   }
+  /* v8.3 경로를 교통 상태 색으로: 카카오 응답의 도로별 traffic_state (0 정보 없음 · 1 정체 · 2 지체 · 3 서행 · 4 원활 · 6 사고)
+     색은 교통상황 지도와 같음. 정보 없음과 카카오가 아닌 경로는 예전처럼 파랑
+     k 'a' = 전체 선(테두리·화살표), k 's' = 같은 상태끼리 묶은 색 선 */
+  var TS_COL = { 1: '#d9230f', 2: '#f76707', 3: '#f2b705', 4: '#2b9a3e', 6: '#862e9c' }, TS_NONE = '#1c7ed6';
+  function routeData(co, ts, from) {
+    function line(p, a) { return { type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: a } }; }
+    var out = [line({ k: 'a', h: ts && ts.some(Boolean) ? 1 : 0 }, co)], i = 0;
+    while (i < co.length - 1) {
+      var t = (ts && ts[from + i]) || 0, j = i + 1;
+      while (j < co.length - 1 && ((ts && ts[from + j]) || 0) === t) j++;
+      out.push(line({ k: 's', t: t }, co.slice(i, j + 1))); i = j;
+    }
+    return { type: 'FeatureCollection', features: out };
+  }
   function draw() {
-    var map = A().map, data = { type: 'Feature', geometry: { type: 'LineString', coordinates: st.route.coords } };
+    var map = A().map, data = routeData(st.route.coords, st.route.ts, 0);
     if (map.getSource('nv-route')) map.getSource('nv-route').setData(data);
     else {
       var under = window.OdigoIconBase ? OdigoIconBase(map) : undefined;   /* v8.2 주차장·CCTV·영상보기 아이콘 밑에 */
       map.addSource('nv-route', { type: 'geojson', data: data });
-      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 8, 16, 19]   /* v5.9 더 굵게 */ } }, under);
-      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1c7ed6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 13] } }, under);
+      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', filter: ['==', ['get', 'k'], 'a'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'h'], 1, '#0b3a67', '#fff'],   /* 교통 색 경로는 남색 테두리 → 교통상황 선과 구분 */ 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 8, 16, 19]   /* v5.9 더 굵게 */ } }, under);
+      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', filter: ['==', ['get', 'k'], 's'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 't'], 1, TS_COL[1], 2, TS_COL[2], 3, TS_COL[3], 4, TS_COL[4], 6, TS_COL[6], TS_NONE], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 13] } }, under);
       /* v4.3 경로 위 진행 방향 화살표 (중간중간) */
       if (!map.hasImage('nv-arrow')) map.addImage('nv-arrow', arrowImg(), { pixelRatio: 2 });
-      map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, under);
+      map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', filter: ['==', ['get', 'k'], 'a'], layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, under);
     }
     st.markers.forEach(function (m) { m.remove(); }); st.markers = [];
     [['s', '출', st.start]].concat(st.via.map(function (v) { return ['v', String(v.no), v]; }), [['e', '도', st.end]]).forEach(function (x) {
