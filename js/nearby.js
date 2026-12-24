@@ -445,7 +445,8 @@
 
   /* ═════════════ 교통상황 — ITS 교통소통정보 + 표준노드링크 도로 모양 (v2.2) ═════════════
      · 도로 모양: data/links/major(고속·국도·시도 등, 확대 11↑), minor(시군도, 확대 14↑) — 도구/build_links.py
-     · 속도: 화면 범위만 ITS trafficInfo 실시간 조회, 켜져 있고 화면이 보일 때만 2분마다 갱신
+     · 속도(v7.6): 가까이 볼 때 = 교통소통정보(신) newTrafficInfo(구간 약 2배), 넓게 볼 때·신 API 실패 = trafficInfo(응답이 작음)
+     · 속도: 화면 범위만 실시간 조회, 켜져 있고 화면이 보일 때만 2분마다 갱신
      · 상태(v3.5): 국가교통정보센터 지도와 같은 「제한속도 대비」 기준 — 원활 80% 이상, 서행 40~80%, 정체 40% 미만
        (제한속도 = 표준노드링크 MAX_SPD. 제한속도가 없는 구간만 예전 어디고 기준 고속 70/40·그 외 30/15km/h)
      · 15분보다 오래된 관측·속도 없음 = 「정보 없음」(회색 점선) — 오래된 자료를 실시간처럼 칠하지 않음
@@ -453,6 +454,8 @@
        선마다 흰 테두리(항공영상에서도 보이게), 「정보 없음」은 끊겨 보이지 않게 회색 실선,
        15~60분 지난 관측은 흐린 색으로 표시(끊김 방지, 실시간 아님 표시), 확대 15↑ 진행 방향 화살표 */
   var LINK_DIR = 'data/links/';
+  /* v7.6 조회 범위(도²)가 이보다 넓으면 옛 API — 신 API는 확대 11 폰 화면에서 약 8.5MB라 무거움 */
+  var TRAFFIC_NEW_MAX = 0.05, trafficNewFail = 0;
   /* ITS 응답 공통 확인 (v3.6): 월 호출 한도 초과(resultCode 4001)를 알아보고 언제 재개되는지 안내 */
   var itsQuotaAt = 0;
   function itsResumeText() {
@@ -569,6 +572,7 @@
       var c = L.coords, inView = false;
       for (var i = 0; i < c.length; i++) { if (c[i][0] >= w && c[i][0] <= e && c[i][1] >= s && c[i][1] <= n) { inView = true; break; } }
       if (!inView) return;
+      if (!speeds[lid] && trafficBox && trafficBox.old) return;   /* v7.6 옛 API에 없는 구간은 회색으로 그리지 않음 */
       var sp = speeds[lid], st = trafficStatus(L.rank, sp ? sp.v : null, sp ? sp.t : '', L.ms), old = 0;
       if (!st && sp) { st = trafficStatus(L.rank, sp.v, sp.t, L.ms, OLD_MIN); old = st ? 1 : 0; }   /* 15~60분 전 관측 = 흐리게 */
       feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: c },
@@ -590,25 +594,32 @@
     var ids = cellsInBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), linkMeta.cell);
     var shapes = speedOnly ? Promise.resolve() : Promise.all(ids.map(function (id) { return loadLinkCell('major', id); })
       .concat(z >= MINOR_MIN_ZOOM ? ids.map(function (id) { return loadLinkCell('minor', id); }) : []));
+    var pw = Math.min(0.5, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.5, (b.getNorth() - b.getSouth()) * 0.5);
+    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, at: Date.now() };
+    /* v6.5 길 안내 중: 경로 전체 범위(+약 1km)를 한 번에 받아 둠 → 차가 움직여도 범위를 벗어나지 않음. 너무 긴 경로(1.5° 넘음)는 화면 기준 */
+    var rb = window.OdigoNav && OdigoNav.routeBox && OdigoNav.routeBox();
+    if (rb && rb.e - rb.w <= 1.5 && rb.n - rb.s <= 1.5) box = { w: Math.min(rb.w, b.getWest()) - 0.01, e: Math.max(rb.e, b.getEast()) + 0.01, s: Math.min(rb.s, b.getSouth()) - 0.01, n: Math.max(rb.n, b.getNorth()) + 0.01, at: Date.now() };
+    var useNew = (box.e - box.w) * (box.n - box.s) <= TRAFFIC_NEW_MAX && Date.now() - trafficNewFail > 600000;
+    box.old = !useNew;
     /* v6.4 받아 둔 범위 안이고 2분이 안 지났으면(또는 30초 안) API를 부르지 않고 그리기만 */
-    var now = Date.now(), tb = trafficBox, inside = tb && b.getWest() >= tb.w && b.getEast() <= tb.e && b.getSouth() >= tb.s && b.getNorth() <= tb.n;
-    if ((tb && inside && now - tb.at < TRAFFIC_REFRESH_MS - 5000) || now - trafficTry < TRAFFIC_MIN_GAP) {
+    var now = Date.now(), tb = trafficBox, inside = tb && !(tb.old && useNew) && b.getWest() >= tb.w && b.getEast() <= tb.e && b.getSouth() >= tb.s && b.getNorth() <= tb.n;
+    var gap = tb && tb.old && useNew ? 15000 : TRAFFIC_MIN_GAP;   /* v7.6 넓게 보다가 확대하면 신 API로 바로 바꿔 받음 */
+    if ((tb && inside && now - tb.at < TRAFFIC_REFRESH_MS - 5000) || now - trafficTry < gap) {
       if (!speedOnly) shapes.then(function () { renderTraffic(); }, function () {});
-      if (!inside && now - trafficTry < TRAFFIC_MIN_GAP) { clearTimeout(trafficTimer); trafficTimer = setTimeout(function () { refreshTraffic(false); }, TRAFFIC_MIN_GAP - (now - trafficTry) + 200); }
+      if (!inside && now - trafficTry < gap) { clearTimeout(trafficTimer); trafficTimer = setTimeout(function () { refreshTraffic(false); }, gap - (now - trafficTry) + 200); }
       return;
     }
     trafficTry = now;   /* 실패해도 30초 안에는 다시 부르지 않음 */
     if (trafficAbort) trafficAbort.abort();
     trafficAbort = new AbortController();
     var sig = trafficAbort.signal;
-    var pw = Math.min(0.5, (b.getEast() - b.getWest()) * 0.5), ph = Math.min(0.5, (b.getNorth() - b.getSouth()) * 0.5);
-    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, at: now };
-    /* v6.5 길 안내 중: 경로 전체 범위(+약 1km)를 한 번에 받아 둠 → 차가 움직여도 범위를 벗어나지 않음. 너무 긴 경로(1.5° 넘음)는 화면 기준 */
-    var rb = window.OdigoNav && OdigoNav.routeBox && OdigoNav.routeBox();
-    if (rb && rb.e - rb.w <= 1.5 && rb.n - rb.s <= 1.5) box = { w: Math.min(rb.w, b.getWest()) - 0.01, e: Math.max(rb.e, b.getEast()) + 0.01, s: Math.min(rb.s, b.getSouth()) - 0.01, n: Math.max(rb.n, b.getNorth()) + 0.01, at: now };
     var q = itsBoxQ(box); q.type = 'all';
-    var u = itsUrl('trafficInfo', q);
-    var sp = fetch(u, { signal: sig }).then(itsJson).then(function (j) {
+    function ask(path) { if (path === 'newTrafficInfo') q.drcType = 'all'; else delete q.drcType; return fetch(itsUrl(path, q), { signal: sig }).then(itsJson); }
+    var got = useNew ? ask('newTrafficInfo').catch(function (e) {   /* 신 API만 막히면 옛 API로 (10분 뒤 다시 시도) */
+      if (sig.aborted || (e && e.quota)) throw e;
+      trafficNewFail = Date.now(); box.old = true; return ask('trafficInfo');
+    }) : ask('trafficInfo');
+    var sp = got.then(function (j) {
       trafficBox = box;
       var items = ((j.body || (j.response && j.response.body) || {}).items) || [];
       if (!Array.isArray(items)) items = [items];
@@ -660,7 +671,7 @@
   var ITS_KEY = '94125f6fec5e421f9e74a6fe697afdb1';
   var ITS_VIA_RELAY = false;   /* v6.6 AWS 중계가 ITS에 닿으면 true 로 바꾸고 위 ITS_KEY 를 지움 */
   var ITS_RELAY = 'https://zx2y566rc3m73wmtfmvsqmrjdi0mpbyx.lambda-url.ap-northeast-2.on.aws/its';
-  var ITS_RELAY_PATH = { trafficInfo: 'traffic', cctvInfo: 'cctv', eventInfo: 'event', posIncidentInfo: 'caution' };
+  var ITS_RELAY_PATH = { trafficInfo: 'traffic', newTrafficInfo: 'newtraffic', cctvInfo: 'cctv', eventInfo: 'event', posIncidentInfo: 'caution' };
   function itsUrl(path, q) {
     var qs = Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&');
     return ITS_VIA_RELAY ? ITS_RELAY + '/' + ITS_RELAY_PATH[path] + '?' + qs
