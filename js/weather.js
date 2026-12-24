@@ -1,4 +1,4 @@
-/* 어디고 v6.8 — 날씨 (v6.9 날씨 창 맨 위 아이콘 버튼, v7.4 미세먼지)
+/* 어디고 v6.8 — 날씨 (v6.9 날씨 창 맨 위 아이콘 버튼, v7.4 미세먼지, v8.0 미세먼지 실측값)
    · 지도 왼쪽 위 작은 표시: 현재 위치(못 받으면 지도 가운데)의 지금 기온·날씨 아이콘·오늘 최고/최저, 비·눈·강풍이면 표시
    · 누르면 날씨 창: 지금(체감·습도·바람·구름), 오늘·내일 시간별(48시간), 7일 예보, 기상청 위성·레이더 바로가기
    · 자료: Open-Meteo 예보 API(키 없음·무료, 여러 수치예보 모델을 합친 값) — 좌표만 보냄(이름·기록은 보내지 않음)
@@ -71,7 +71,7 @@
   function g10(v) { return grade(v, [30, 80, 150]); }
   function g25(v) { return grade(v, [15, 35, 75]); }
   function gAll(a, b) { return Math.max(g10(a), g25(b)); }   /* 둘 중 나쁜 쪽, 둘 다 없으면 -1 */
-  function loadAir(lat, lng, force) {
+  function loadModel(lat, lng, force) {
     var k = Math.round(lat / CELL) + '_' + Math.round(lng / CELL), c = airCache[k];
     if (c && !force && Date.now() - c.at < 2 * TTL) return Promise.resolve(c.d);
     return fetch(AIR + '?latitude=' + lat.toFixed(3) + '&longitude=' + lng.toFixed(3) + '&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=5&timezone=Asia%2FSeoul')
@@ -89,6 +89,46 @@
         return a;
       });
   }
+  /* ───── v8.0 미세먼지 실측값 (에어코리아) ─────
+     · GitHub Actions(.github/workflows/odigo-air.yml)가 1시간에 2번 전국 측정소 값을 air 가지의 air.json 으로 저장 → 앱은 그 파일만 읽음(키·좌표를 보내지 않음)
+     · 가까운 측정소: 도시·교외·국가배경 측정소만(도로변·항만은 그 자리 값이라 뺌), 40km 안, 3시간 안에 잰 값. PM10·PM2.5를 따로 골라 한쪽이 점검 중이면 다음 측정소
+     · 없으면 예측 모델 값을 쓰고 화면에 「예측」으로 표시. 시간별·5일 예보는 언제나 예측 모델 */
+  var REAL = 'https://raw.githubusercontent.com/ubaldos00-ship-it/odigo/air/air.json', realC = null, realP = null, REAL_KM = 40, REAL_H = 3;
+  function loadReal() {
+    if (realC && Date.now() - realC.at < 10 * 60000) return Promise.resolve(realC.d);
+    if (realP) return realP;
+    var ac = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ac) ac.abort(); }, 6000);
+    realP = fetch(REAL, ac ? { signal: ac.signal } : {}).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (d) { if (!d || !Array.isArray(d.s)) throw new Error('data'); realC = { at: Date.now(), d: d }; return d; })
+      .catch(function () { return realC ? realC.d : null; }).then(function (d) { clearTimeout(t); realP = null; return d; });
+    return realP;
+  }
+  function kstMs(t) { return Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +t.slice(11, 13)) - 9 * 3600e3; }   /* '2026-12-25 24' = 다음 날 0시 */
+  function km(a, b, c, d) { var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2); return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y)); }
+  function nearest(d, lat, lng, i) {
+    var best = null;
+    d.s.forEach(function (s) {
+      if (s[7] > 2 || !num(s[i])) return;
+      var at = kstMs(s[6]); if (Date.now() - at > REAL_H * 3600e3 + 30 * 60000) return;
+      var k = km(lat, lng, s[2], s[3]); if (k <= REAL_KM && (!best || k < best.km)) best = { name: s[0], sido: s[1], km: k, at: at, v: s[i] };
+    });
+    return best;
+  }
+  function loadAir(lat, lng, force) {
+    return Promise.all([loadModel(lat, lng, force).catch(function () { return null; }), loadReal()]).then(function (x) {
+      var m = x[0], a = m ? { p10: m.p10, p25: m.p25, h: m.h, day: m.day } : { p10: null, p25: null, h: {}, day: {} };
+      if (x[1]) { a.r10 = nearest(x[1], lat, lng, 4); a.r25 = nearest(x[1], lat, lng, 5); if (a.r10) a.p10 = a.r10.v; if (a.r25) a.p25 = a.r25.v; }
+      if (!m && !a.r10 && !a.r25) throw new Error('air');
+      return a;
+    });
+  }
+  function staTxt(r) { return esc(r.name) + ' 측정소 (' + esc(r.sido) + ' · ' + (r.km < 10 ? Math.round(r.km * 10) / 10 : Math.round(r.km)) + 'km) · ' + new Date(r.at + 9 * 3600e3).getUTCHours() + '시'; }
+  function realNote(a) {
+    var x = a.r10, y = a.r25, M = '예측 모델 값';
+    if (!x && !y) return '가까운 측정소의 최근 값이 없어 ' + M + '을 보여 줍니다.';
+    if (x && y && x.name === y.name) return '📍 실측 · ' + staTxt(x);
+    return '미세먼지: ' + (x ? '📍 실측 · ' + staTxt(x) : num(a.p10) ? M : '값 없음') + '<br>초미세먼지: ' + (y ? '📍 실측 · ' + staTxt(y) : num(a.p25) ? M : '값 없음');
+  }
   function airTag(g) { return g < 0 ? '' : '<i class="wx-t aq' + g + '">먼지 ' + GR[g] + '</i>'; }
   function airBox(nm, sub, v, g) {
     return '<div class="wx-aq"><small>' + nm + ' <span>' + sub + '</span></small><b>' + r0(v) + '</b><small>㎍/㎥</small>' + (g < 0 ? '' : '<i class="wx-t aq' + g + '">' + GR[g] + '</i>') + '</div>';
@@ -98,7 +138,7 @@
     var box = el.querySelector('#wxAir'); if (!box) return;
     if (!a) { box.innerHTML = '<p class="muted">미세먼지를 불러오지 못했습니다.</p>'; return; }
     var g = gAll(a.p10, a.p25);
-    box.innerHTML = '<div class="wx-aqs">' + airBox('미세먼지', 'PM10', a.p10, g10(a.p10)) + airBox('초미세먼지', 'PM2.5', a.p25, g25(a.p25)) + '</div>' +
+    box.innerHTML = '<div class="wx-aqs">' + airBox('미세먼지', 'PM10', a.p10, g10(a.p10)) + airBox('초미세먼지', 'PM2.5', a.p25, g25(a.p25)) + '</div><p class="muted sm" id="wxSta">' + realNote(a) + '</p>' +
       (g >= 2 ? '<div class="wx-warn">😷 미세먼지 ' + GR[g] + '. 야외 조사 때 보건용 마스크(KF80 이상)를 쓰세요.</div>' : '');
     el.querySelectorAll('[data-ah]').forEach(function (x) { var v = a.h[x.getAttribute('data-ah')], q = v ? gAll(v[0], v[1]) : -1; if (q >= 0) { x.className = 'wx-t aq' + q; x.textContent = q === 3 ? '매우' : GR[q]; } });
     el.querySelectorAll('[data-ad]').forEach(function (x) { var v = a.day[x.getAttribute('data-ad')]; if (v) x.innerHTML = '미세 <i class="wx-t aq' + g10(v[0]) + '">' + GR[g10(v[0])] + '</i> 초미세 <i class="wx-t aq' + g25(v[1]) + '">' + GR[g25(v[1])] + '</i>'; });
@@ -207,10 +247,10 @@
         '<tr><th>습도</th><td>' + r0(c.relative_humidity_2m) + '%</td></tr><tr><th>구름</th><td>' + r0(c.cloud_cover) + '%</td></tr>' +
         '<tr><th>강수</th><td>' + r1(c.precipitation) + 'mm <small class="muted">(지금 15분)</small></td></tr>' +
         '<tr><th>해</th><td>' + String(dl.sunrise[0] || '').slice(11, 16) + ' 뜸 · ' + String(dl.sunset[0] || '').slice(11, 16) + ' 짐</td></tr></table>' +
-      '<h4 class="pi-h">미세먼지 <small class="muted">(지금 · 예측 모델 값)</small></h4><div id="wxAir"><p class="muted">미세먼지를 불러오는 중…</p></div>' +
+      '<h4 class="pi-h">미세먼지 <small class="muted">(지금)</small></h4><div id="wxAir"><p class="muted">미세먼지를 불러오는 중…</p></div>' +
       (warn.length ? '<div class="wx-warn">' + warn.map(esc).join('<br>') + '</div>' : '') +
-      '<h4 class="pi-h">시간별 <small class="muted">(옆으로 밀기 · ☂ 비 올 확률 · 맨 아래 미세먼지)</small></h4><div class="wx-hrs">' + hrs + '</div>' +
-      '<h4 class="pi-h">7일 예보 <small class="muted">(미세먼지는 5일까지 · 하루 평균)</small></h4><div class="wx-days">' + days + '</div>' +
+      '<h4 class="pi-h">시간별 <small class="muted">(옆으로 밀기 · ☂ 비 올 확률 · 맨 아래 미세먼지 예측)</small></h4><div class="wx-hrs">' + hrs + '</div>' +
+      '<h4 class="pi-h">7일 예보 <small class="muted">(미세먼지는 5일까지 · 하루 평균 · 예측)</small></h4><div class="wx-days">' + days + '</div>' +
       /* v6.9 장기 예보: 누를 때만 받음 (8~16일 일별 + 3개월 주별 경향) */
       '<button type="button" class="btn full wx-longb" id="wxLong">📅 장기 예보 보기 (16일 · 3개월)</button><div id="wxLongOut"></div>' +
       '<h4 class="pi-h">기상청·에어코리아 바로가기</h4><div class="row">' +
@@ -219,7 +259,7 @@
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/special-report/overall.do">⚠️ 특보</button>' +
         '<button class="btn sm" data-wl="https://www.weather.go.kr/w/weather/forecast/mid-term.do">📆 중기예보</button>' +
         '<button class="btn sm" data-wl="https://www.airkorea.or.kr/">😷 에어코리아(측정값)</button></div>' +
-      '<div class="src">예보 자료 Open-Meteo(여러 기관 수치예보 모델 종합) · 기상청 동네예보와 몇 도 다를 수 있음 · 미세먼지는 유럽 코페르니쿠스(CAMS) 예측 모델 값(Open-Meteo 제공)이라 가까운 측정소 값과 다를 수 있음 · ' + new Date(Date.now()).toTimeString().slice(0, 5) + ' 조회</div>';
+      '<div class="src">예보 자료 Open-Meteo(여러 기관 수치예보 모델 종합) · 기상청 동네예보와 몇 도 다를 수 있음 · 미세먼지 실측: 한국환경공단 에어코리아(확정 전 자료) · 미세먼지 예측: 유럽 코페르니쿠스(CAMS) 모델(Open-Meteo 제공)이라 실측과 다를 수 있음 · ' + new Date(Date.now()).toTimeString().slice(0, 5) + ' 조회</div>';
     loadAir(pos.lat, pos.lng, pos.fresh).then(function (a) { d.air = a; if (el.isConnected) fillAir(el, a); if (cur && cur.d === d && chip) chip.innerHTML = chipHtml(d); }, function () { fillAir(el, null); });
     if (app0() && !pos.name) app0().reverseGeocode(pos.lat, pos.lng).then(function (a) { var x = body.querySelector('#wxWhere'); if (a && x) x.innerHTML = (pos.gps ? '📍 ' : '🗺️ ') + esc(a) + ' <small class="muted">' + (pos.gps ? '현재 위치' : '지도 가운데') + '</small>'; }, function () {});
     body.querySelector('#wxMc').addEventListener('click', function () { var m = A().map.getCenter(); openSheet({ lat: m.lat, lng: m.lng, gps: false }); });
