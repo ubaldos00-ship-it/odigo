@@ -944,3 +944,9 @@ body.nav-mode .wx-chip, body.sr-open .wx-chip, body.lp-open .wx-chip { display: 
 .lc-g .inp { width: 100%; box-sizing: border-box; } .lc-g .n { text-align: right; }
 .lc-auto { font-size: 15px; color: #0b3a67; text-align: right; padding: 7px 8px; background: #e7f0fb; border-radius: 8px; }
 .lc-mt { font-weight: 800; font-size: 13px; margin: 10px 0 4px; } .lc-del { margin-top: 8px; color: #c92a2a; } .lc-add { margin-top: 6px; }
+
+/* v8.1 기상특보·중기전망 */
+.wx-t.pw { background: #c92a2a; }
+.wx-pwn { background: #fff0f0; border: 1px solid #ffa8a8; color: #a51111; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; margin: 8px 0; line-height: 1.5; }
+.wx-pwn b, .wx-warn b { font-weight: 800; } .wx-pwn small, .wx-warn small { font-weight: 500; }
+.wx-all { margin: 6px 0; font-size: 12.5px; } .wx-all summary { cursor: pointer; color: var(--soft); padding: 4px 0; } .wx-all p { margin: 4px 0; line-height: 1.55; word-break: keep-all; }
