@@ -5,7 +5,7 @@
    · 운영 일정(SCHEDULE): 가축동향 3·6·9·12월(v5.5, 2026-12-19 사용자 요청 · 이전 3·9월), 축비·농비·농가경제 매월, 생산량 연 1회(작물별 월 추후), 그 밖 미확정
    · v5.1 양식: 2026년 가축동향조사표 3종(돼지 표본·닭 전수·오리 전수) — 원문: 0.pdf센터/R2_업로드_가축동향.zip › gachuk/2026/2026_livestock_trend_form.pdf
      항목 이름·합계 규칙은 두당 gachuk.html(v116) 설정과 같은 키를 씀(나중에 두당 자료 가져오기 1:1)
-     축비 일계부는 v7.5 js/livecost.js (register로 등록). 농비는 v7.7 js/farmcost.js. 축비 원부·생산량(청취·실측)은 다음 단계, 농가경제는 양식 미확보 → 「양식 준비 중」 표시
+     축비 일계부는 v7.5 js/livecost.js (register로 등록). 농비는 v7.7 js/farmcost.js. 생산량(청취·실측)은 v7.8 js/cropprod.js. 축비 원부는 다음 단계, 농가경제는 양식 미확보 → 「양식 준비 중」 표시
    · 저장하지 않고 닫으면 입력은 drafts 에 암호화 보관 → 다시 열면 이어서 */
 (function () {
   'use strict';
@@ -22,13 +22,12 @@
     'agri/livecost': { kind: 'month', months: 'all', note: '매월' },
     'agri/farmcost': { kind: 'month', months: 'all', note: '매월' },
     'agri/farmecon': { kind: 'month', months: 'all', note: '매월' },
-    'agri/prod': { kind: 'year', note: '작물별 지정 월에 연 1회 (작물별 조사월 미설정)' }
+    'agri/prod': { kind: 'year', note: '연 1회' }
   };
   /* 업무별 연결 양식 (없으면 「양식 준비 중」) */
   var TASK_FORM = { 'agri/livestock': 'gachuk@2026' };
   var PENDING_NOTE = {
-    'agri/farmecon': '농가경제 — 양식 미확보. 조사월·저장 구조만 준비',
-    'agri/prod': '생산량 청취·실측 — 다음 단계에서 연결 (2025년 양식 확인됨)'
+    'agri/farmecon': '농가경제 — 양식 미확보. 조사월·저장 구조만 준비'
   };
   function taskOf(s) { return s && s.division && s.type ? s.division + '/' + s.type : null; }
   function schedOf(task) {
@@ -137,7 +136,7 @@
       var nx = sc.kind === 'month' ? nextPeriod(sc) : null;
       var cur = per && by[per];
       el.innerHTML = '<div class="sv-box">' +
-        '<div class="sv-head"><b>📋 조사표</b> <small class="muted">' + esc(sc.note || '') + '</small></div>' +
+        '<div class="sv-head"><b>📋 조사표</b> <small class="muted">' + esc((form && form.cardNote ? form.cardNote(s) : sc.note) || '') + '</small></div>' +
         '<div class="sv-row"><select class="inp sm" id="svPer">' + opts.map(function (p) { return '<option value="' + p + '"' + (p === per ? ' selected' : '') + '>' + periodLabel(p) + (by[p] ? ' · ' + STATUS[by[p].status][0] : '') + '</option>'; }).join('') + '</select>' +
         chip(cur ? cur.status : 'none') + '</div>' +
         (form ? '<div class="row" style="margin:6px 0 0"><button class="btn primary full" id="svOpen">📋 조사표 ' + (cur ? '열기' : '작성 시작') + ' · ' + esc(per ? periodLabel(per) : '') + '</button></div>'

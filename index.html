@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- 어디고 odigo v7.7 (2026-12-24) 조사표에 농산물생산비(농비, 2024년 양식 표 18개 + 보조조사표) -->
+<!-- 어디고 odigo v7.8 (2026-12-24) 조사표에 농작물생산량(2025년 실측 6종·청취 1종, 10a당 생산량 자동 계산) -->
+<!-- (이전) 어디고 odigo v7.7 (2026-12-24) 조사표에 농산물생산비(농비, 2024년 양식 표 18개 + 보조조사표) -->
 <!-- (이전) 어디고 odigo v7.6 (2026-12-24) 교통상황을 ITS 교통소통정보(신)으로: 속도가 나오는 도로 구간 약 1.6배, 도로 모양 자료 다시 만듦 -->
 <!-- (이전) 어디고 odigo v7.5 (2026-12-23) 조사표에 축산물생산비 일계부(2024년 양식 표 9개, 월말·평가액 자동, 지난달 월말 이어받기) -->
 <!-- (이전) 어디고 odigo v7.4 (2026-12-23) 날씨에 미세먼지·초미세먼지(지도 위 표시·날씨 창 지금/시간별/5일·출장 가는 곳 날씨 한 줄, 환경부 등급) -->
@@ -105,7 +106,7 @@
 <meta name="application-name" content="어디고">
 <meta name="theme-color" content="#f07a22">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="css/odigo.css?v=7.7">
+<link rel="stylesheet" href="css/odigo.css?v=7.8">
 </head>
 <body>
 
@@ -198,19 +199,20 @@
 <div id="gpsStatus" class="gps-status" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="js/nearby.js?v=7.7"></script>
-<script src="js/store.js?v=7.7"></script>
-<script src="js/survey.js?v=7.7"></script>
-<script src="js/livecost.js?v=7.7"></script>
-<script src="js/farmcost.js?v=7.7"></script>
-<script src="js/odigo.js?v=7.7"></script>
-<script src="js/layers.js?v=7.7"></script>
-<script src="js/safety.js?v=7.7"></script>
-<script src="js/files.js?v=7.7"></script>
-<script src="js/nav.js?v=7.7"></script>
-<script src="js/placeinfo.js?v=7.7"></script>
-<script src="js/inapp.js?v=7.7"></script>
-<script src="js/photo.js?v=7.7"></script>
-<script src="js/weather.js?v=7.7"></script>
+<script src="js/nearby.js?v=7.8"></script>
+<script src="js/store.js?v=7.8"></script>
+<script src="js/survey.js?v=7.8"></script>
+<script src="js/livecost.js?v=7.8"></script>
+<script src="js/farmcost.js?v=7.8"></script>
+<script src="js/cropprod.js?v=7.8"></script>
+<script src="js/odigo.js?v=7.8"></script>
+<script src="js/layers.js?v=7.8"></script>
+<script src="js/safety.js?v=7.8"></script>
+<script src="js/files.js?v=7.8"></script>
+<script src="js/nav.js?v=7.8"></script>
+<script src="js/placeinfo.js?v=7.8"></script>
+<script src="js/inapp.js?v=7.8"></script>
+<script src="js/photo.js?v=7.8"></script>
+<script src="js/weather.js?v=7.8"></script>
 </body>
 </html>
