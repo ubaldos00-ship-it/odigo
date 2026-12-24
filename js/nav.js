@@ -511,12 +511,13 @@
     var map = A().map, data = { type: 'Feature', geometry: { type: 'LineString', coordinates: st.route.coords } };
     if (map.getSource('nv-route')) map.getSource('nv-route').setData(data);
     else {
+      var under = window.OdigoIconBase ? OdigoIconBase(map) : undefined;   /* v8.2 주차장·CCTV·영상보기 아이콘 밑에 */
       map.addSource('nv-route', { type: 'geojson', data: data });
-      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 8, 16, 19]   /* v5.9 더 굵게 */ } });
-      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1c7ed6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 13] } });
+      map.addLayer({ id: 'nv-route-case', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 8, 16, 19]   /* v5.9 더 굵게 */ } }, under);
+      map.addLayer({ id: 'nv-route', type: 'line', source: 'nv-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1c7ed6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 13] } }, under);
       /* v4.3 경로 위 진행 방향 화살표 (중간중간) */
       if (!map.hasImage('nv-arrow')) map.addImage('nv-arrow', arrowImg(), { pixelRatio: 2 });
-      map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+      map.addLayer({ id: 'nv-arrows', type: 'symbol', source: 'nv-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 70, 16, 120], 'icon-image': 'nv-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .6, 16, 1], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, under);
     }
     st.markers.forEach(function (m) { m.remove(); }); st.markers = [];
     [['s', '출', st.start]].concat(st.via.map(function (v) { return ['v', String(v.no), v]; }), [['e', '도', st.end]]).forEach(function (x) {
@@ -703,13 +704,30 @@
   function evIco(h) { return window.OdigoITS ? OdigoITS.ico(h) : '⚠️'; }
   function hzClear() { st.hzMk.forEach(function (m) { m.remove(); }); st.hzMk = []; st.hz = []; st.hzNext = ''; }
   function nearIdx(la, lo, c) { var best = 1e9, bi = -1; for (var i = 0; i < c.length - 1; i++) { var d = segD(la, lo, c[i], c[i + 1]); if (d < best) { best = d; bi = i; } } return [best, bi]; }
+  /* v8.2 가는 방향 차로를 단속하는 카메라만
+     · 자료의 5번째 값(단속하는 진행 방향, 북 0·동 90)이 있으면 경로 방향과 60° 안인 곳만 인정, -1 = 양방향
+     · 방향을 모르는 카메라: 우측통행이므로 경로 왼쪽으로 12m보다 멀리 있으면 반대 차로 것으로 봄
+       (방향을 아는 4,403대로 검산: 반대 방향의 61%를 빼고, 같은 방향의 5%를 잘못 뺌) */
+  function camIdx(h, c) {
+    var best = 1e9, bi = -1, known = h.a != null && h.a >= 0;
+    for (var i = 0; i < c.length - 1; i++) {
+      var d = segD(h.lat, h.lng, c[i], c[i + 1]); if (d > 35 || d >= best) continue;
+      if (known) { var df = Math.abs((bearing(c[i][1], c[i][0], c[i + 1][1], c[i + 1][0]) - h.a + 540) % 360 - 180); if (df > 60) continue; }
+      best = d; bi = i;
+    }
+    if (bi >= 0 && h.a == null) {
+      var p = c[bi], q = c[bi + 1], k = Math.cos(h.lat * Math.PI / 180), dx = (q[0] - p[0]) * k, dy = q[1] - p[1], L = Math.sqrt(dx * dx + dy * dy);
+      if (L > 0 && (dx * (h.lat - p[1]) - dy * (h.lng - p[0]) * k) / L * 111000 > 12) return [1e9, -1];
+    }
+    return [best, bi];
+  }
   function hzLoad(r) {
     hzClear();
     var c = r.coords, bb = [90, 180, -90, -180];
     c.forEach(function (p) { bb[0] = Math.min(bb[0], p[1]); bb[1] = Math.min(bb[1], p[0]); bb[2] = Math.max(bb[2], p[1]); bb[3] = Math.max(bb[3], p[0]); });
     var cells = {}; for (var a = Math.floor(bb[0] / 0.5); a <= Math.floor(bb[2] / 0.5); a++) for (var b = Math.floor(bb[1] / 0.5); b <= Math.floor(bb[3] / 0.5); b++) cells[a + '_' + b] = 1;
     var pubs = Object.keys(cells).slice(0, 12).map(function (k) {
-      return fetch(CAM_BASE + k + '.json').then(function (x) { return x.ok ? x.json() : []; }).then(function (rows) { return (rows || []).map(function (q) { return { k: 'cam', lat: q[0], lng: q[1], lim: q[2] || 0, t: q[3] || '' }; }); }, function () { return []; });
+      return fetch(CAM_BASE + k + '.json').then(function (x) { return x.ok ? x.json() : []; }).then(function (rows) { return (rows || []).map(function (q) { return { k: 'cam', lat: q[0], lng: q[1], lim: q[2] || 0, t: q[3] || '', a: q[4] }; }); }, function () { return []; });
     });
     /* v6.6 경로 범위의 돌발·주의구간 (너무 긴 경로 1.5° 넘으면 건너뜀) */
     if (window.OdigoITS && bb[2] - bb[0] <= 1.5 && bb[3] - bb[1] <= 1.5)
@@ -720,7 +738,7 @@
       [].concat.apply([], all).forEach(function (h) {
         if (!isFinite(h.lat) || !isFinite(h.lng)) return;
         var key = h.k + h.lat.toFixed(4) + h.lng.toFixed(4); if (seen[key]) return;
-        var ni = nearIdx(h.lat, h.lng, c); if (ni[0] > (h.k === 'cam' ? 35 : 60)) return;
+        var ni = h.k === 'cam' ? camIdx(h, c) : nearIdx(h.lat, h.lng, c); if (ni[0] > (h.k === 'cam' ? 35 : 60)) return;
         seen[key] = 1; h.i = ni[1]; out.push(h);
       });
       st.hz = out.sort(function (a, b) { return a.i - b.i; }); hzDraw();

@@ -260,10 +260,10 @@ def short(out, pos):
     b = n.replace(hour=hh[-1]) if hh else (n - timedelta(days=1)).replace(hour=23)
     base = b.strftime('%Y%m%d%H')
     todo = [g for g in P if (read(out, 'f/%d_%d.json' % g) or {}).get('b') != base]
-    bad = []
+    bad, t0 = [], time.time()
 
     def one(g):
-        if len(bad) > 40:      # 서버가 멈췄으면 그만 → 다음 실행 때 남은 칸만 받음
+        if len(bad) > 40 or time.time() - t0 > 720:      # 서버가 멈췄거나 12분이 지나면 그만 → 다음 실행 때 남은 칸만 받음
             return 0
         name = 'f/%d_%d.json' % g
         try:

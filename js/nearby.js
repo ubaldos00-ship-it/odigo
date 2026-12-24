@@ -122,6 +122,13 @@
     map.addLayer({ id: src + '-clico', type: 'symbol', source: src, filter: ['has', 'point_count'], minzoom: minzoom,
       layout: { 'icon-image': img, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['step', ['get', 'point_count']].concat(sizes) } }, before);
   }
+  /* v8.2 주차장·CCTV·영상보기 아이콘 층 — 교통상황·길찾기 선보다 늘 위 */
+  var ICON_LAYER = /^nb-(parking|cctv|vcam)-/;
+  function firstIconLayer(map) { return map.getLayersOrder().filter(function (id) { return ICON_LAYER.test(id); })[0]; }
+  function onIcon(map, pt) {   /* 누른 자리에 아이콘이 있으면 교통상황 창을 열지 않음 */
+    var ids = map.getLayersOrder().filter(function (id) { return ICON_LAYER.test(id); });
+    return ids.length > 0 && map.queryRenderedFeatures(pt, { layers: ids }).length > 0;
+  }
   function roundRect(g, x, y, w, h, rad) { g.beginPath(); g.moveTo(x + rad, y); g.arcTo(x + w, y, x + w, y + h, rad); g.arcTo(x + w, y + h, x, y + h, rad); g.arcTo(x, y + h, x, y, rad); g.arcTo(x, y, x + w, y, rad); g.closePath(); }
 
   function ensureParkLayers() {
@@ -517,8 +524,8 @@
     if (trafficLayersAdded) return;
     trafficLayersAdded = true;
     map.addSource('nb-traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    /* 아이콘 레이어(주차장·CCTV)보다 아래 */
-    var before = ['nb-parking-cluster', 'nb-cctv-cluster', 'nb-vcam-cluster'].filter(function (id) { return map.getLayer(id); })[0];
+    /* v8.2 아이콘 층(주차장·CCTV·영상보기) 가운데 맨 아래 것 밑에 넣음 (예전: 주차장을 먼저 찾아, 켠 순서에 따라 영상보기를 가렸음) */
+    var before = firstIconLayer(map);
     /* v5.2 선 폭·띄움: 두 방향 선 사이가 겹치지 않게 띄움(offset) ≥ 폭/2 + 테두리 */
     var W = ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 3.5, 17, 6];
     var OFF = ['interpolate', ['linear'], ['zoom'], 11, 1.8, 14, 3, 17, 4.8];
@@ -546,7 +553,7 @@
         'icon-offset': [0, 4.6] },   /* 선 방향 기준 오른쪽(= 그 방향 선 위)으로 옮김 · 확대 15~18 에서 OFF 와 거의 같음 */
       paint: { 'icon-translate': [0, 0], 'icon-opacity': 0.9 } }, before);
     ['nb-traffic-line', 'nb-traffic-none'].forEach(function (id) {
-      map.on('click', id, function (e) { var f = e.features && e.features[0]; if (f) showTrafficPopup(f.properties.lid, e.lngLat); });
+      map.on('click', id, function (e) { var f = e.features && e.features[0]; if (f && !onIcon(map, e.point)) showTrafficPopup(f.properties.lid, e.lngLat); });
       map.on('mouseenter', id, function () { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, function () { map.getCanvas().style.cursor = ''; });
     });
@@ -869,15 +876,15 @@
   }
 
   /* ═════════════ 치안·안전정보 지도 — 생활안전지도 WMS 치안사고통계(전체) IF_0075 (v2.3) ═════════════
-     · 이미지(WMS)를 그대로 겹쳐 보기만 함 — 공공누리 4유형(출처표시·상업적 이용 금지·변경 금지): 색·기호를 바꾸지 않음
-     · 키는 생활안전지도에 사이트 주소를 등록해 발급받은 키(화면 노출 전제)
-     · 기본 불투명도 60%(투명도 40%), 사용자가 조절 */
-  var SAFEMAP_KEY = 'NBZPCVU2-NBZP-NBZP-NBZP-NBZPCVU2L2';
+     · v8.2 생활안전지도를 직접 부르지 않음 → 인증키가 화면 코드에 없음.
+       PC에서 원본 그림을 그대로 받아 둔 data/safety/a(넓게)·b(확대 13↑, 자세히)/{i}_{j}.png(도구/build_safety.py)를 읽어 경광등 위치·등급만 찾음
+     · 공공누리 4유형(출처표시·상업적 이용 금지·변경 금지)
+     · 기본 불투명도 90%(투명도 10%), 사용자가 조절 */
   var SAFETY_MIN_ZOOM = 11, safetyOpacity = 0.9;
   /* v6.4 그림(WMS)에서 경광등 테두리 색으로 위치·등급을 읽음 (아이콘 원본 색: security_2~10.svg) */
   var SF_COL = [[0x32, 0xC9, 0x1A], [0x1D, 0x9E, 0xE7], [0xF1, 0xDB, 0x15], [0xF1, 0x7F, 0x15], [0xF1, 0x3D, 0x15]];
   var SF_CSS = ['#32c91a', '#1d9ee7', '#e8c800', '#f17f15', '#f13d15'];
-  var sfMarks = {}, sfTimer = null, sfSeq = 0, sfBox = null, sfHooked = false, sfPopup = null;
+  var sfMarks = {}, sfTimer = null, sfSeq = 0, sfMetaP = null, sfCells = {}, sfHooked = false, sfPopup = null;
   function merc(lng, lat) { return [lng * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 20037508.34 / Math.PI]; }
   function unmerc(x, y) { return [x / 20037508.34 * 180, Math.atan(Math.exp(y / 20037508.34 * Math.PI)) * 360 / Math.PI - 90]; }
   function sfGrade(d, i) {
@@ -903,16 +910,17 @@
     });
     return out.filter(function (o) { return o.n >= 12; }).map(function (o) { return { x: o.x / o.n, y: o.y / o.n, g: o.g }; });
   }
-  function sfClear() { Object.keys(sfMarks).forEach(function (k) { sfMarks[k].remove(); }); sfMarks = {}; sfBox = null; if (sfPopup) sfPopup.remove(); }
+  function sfClear() { Object.keys(sfMarks).forEach(function (k) { sfMarks[k].remove(); }); sfMarks = {}; if (sfPopup) sfPopup.remove(); }
   function sfDraw(list) {
     var keep = {};
     list.forEach(function (p) {
       var key = p.lng.toFixed(4) + ',' + p.lat.toFixed(4); keep[key] = 1;
       if (sfMarks[key]) return;
-      var el = document.createElement('div'); el.className = 'sf-mk'; el.style.setProperty('--c', SF_CSS[p.g - 1]); el.style.opacity = safetyOpacity;
+      var el = document.createElement('div'); el.className = 'sf-mk'; el.style.setProperty('--c', SF_CSS[p.g - 1]);
       el.title = '치안사고 ' + p.g + '등급'; el.innerHTML = '<i class="sf-beam"></i><span>🚨</span><b>' + p.g + '</b>';
       el.addEventListener('click', function (e) { e.stopPropagation(); sfShow(p); });
-      sfMarks[key] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(app().map);   /* 기본 = 화면 기준 → 지도를 돌려도 똑바로 */
+      sfMarks[key] = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(app().map);
+      sfMarks[key].setOpacity(String(safetyOpacity), String(safetyOpacity));   /* v8.2 지도가 움직일 때마다 지도 엔진이 style.opacity 를 덮어쓰므로 핀 기능으로 정함 · 기본 = 화면 기준 → 지도를 돌려도 똑바로 */
     });
     Object.keys(sfMarks).forEach(function (k) { if (!keep[k]) { sfMarks[k].remove(); delete sfMarks[k]; } });
   }
@@ -921,25 +929,38 @@
     if (!state.safety) return;
     var z = map.getZoom();
     if (z < SAFETY_MIN_ZOOM) { sfClear(); return; }
-    var b = map.getBounds(), zb = Math.floor(z * 2);
-    if (sfBox && sfBox.zb === zb && b.getWest() >= sfBox.w && b.getEast() <= sfBox.e && b.getSouth() >= sfBox.s && b.getNorth() <= sfBox.n) return;   /* 받아 둔 범위 안 */
-    var pw = (b.getEast() - b.getWest()) * 0.25, ph = (b.getNorth() - b.getSouth()) * 0.25;
-    var box = { w: b.getWest() - pw, e: b.getEast() + pw, s: b.getSouth() - ph, n: b.getNorth() + ph, zb: zb };
-    var p1 = merc(box.w, box.s), p2 = merc(box.e, box.n), res = 40075016.686 / (512 * Math.pow(2, z));
-    var W = Math.round((p2[0] - p1[0]) / res), H = Math.round((p2[1] - p1[1]) / res), k = Math.max(1, Math.max(W, H) / 2048);
-    W = Math.max(64, Math.round(W / k)); H = Math.max(64, Math.round(H / k));
-    var seq = ++sfSeq, img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = function () {
+    var b = map.getBounds(), pw = (b.getEast() - b.getWest()) * 0.25, ph = (b.getNorth() - b.getSouth()) * 0.25, seq = ++sfSeq;
+    var p1 = merc(b.getWest() - pw, b.getSouth() - ph), p2 = merc(b.getEast() + pw, b.getNorth() + ph);
+    sfMeta().then(function (m) {
+      var v = m.levels.filter(function (x) { return z >= x.z; }).pop(), T = v.res * m.px, ids = [];
+      for (var i = Math.floor(p1[0] / T); i <= Math.floor(p2[0] / T); i++) for (var j = Math.floor(p1[1] / T); j <= Math.floor(p2[1] / T); j++) if (v.cells.indexOf(i + '_' + j) >= 0) ids.push([i, j]);
+      return Promise.all(ids.map(function (c) { return sfCell(m, v, c[0], c[1]); }));
+    }).then(function (L) {
       if (seq !== sfSeq || !state.safety) return;
-      var pts;
-      try { pts = sfScan(img, W, H); } catch (e) { app().toast('치안정보 그림을 읽지 못했습니다'); return; }
-      sfBox = box;
-      sfDraw(pts.map(function (q) { var ll = unmerc(p1[0] + q.x / W * (p2[0] - p1[0]), p2[1] - q.y / H * (p2[1] - p1[1])); return { lng: ll[0], lat: ll[1], g: q.g }; }));
-    };
-    img.onerror = function () { if (seq === sfSeq) app().toast('치안정보를 불러오지 못했습니다 · 잠시 후 다시 시도'); };
-    img.src = 'https://www.safemap.go.kr/openapi2/IF_0075_WMS?serviceKey=' + encodeURIComponent(SAFEMAP_KEY) +
-      '&srs=EPSG:3857&bbox=' + [p1[0], p1[1], p2[0], p2[1]].map(function (v) { return v.toFixed(1); }).join(',') + '&format=image/png&width=' + W + '&height=' + H + '&transparent=TRUE';
+      sfDraw([].concat.apply([], L).filter(function (q) { return q.x >= p1[0] && q.x <= p2[0] && q.y >= p1[1] && q.y <= p2[1]; }));
+    }).catch(function () { if (seq === sfSeq && state.safety) app().toast('치안정보를 불러오지 못했습니다 · 잠시 후 다시 시도'); });
+  }
+  function sfMeta() {
+    if (!sfMetaP) sfMetaP = fetch('data/safety/meta.json').then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function (e) { sfMetaP = null; throw e; });
+    return sfMetaP;
+  }
+  /* 그림 한 칸 → 경광등 목록. 네 변에 여유(pad)가 있어 경계의 아이콘도 온전함 → 칸 안에 가운데가 있는 것만 씀 */
+  function sfCell(m, v, i, j) {
+    var k = v.dir + '/' + i + '_' + j;
+    if (!sfCells[k]) sfCells[k] = new Promise(function (ok, no) {
+      var img = new Image(), S = m.px + 2 * m.pad;
+      img.onload = function () {
+        try {
+          ok(sfScan(img, S, S).filter(function (q) { return q.x >= m.pad && q.x < m.pad + m.px && q.y >= m.pad && q.y < m.pad + m.px; }).map(function (q) {
+            var x = i * v.res * m.px + (q.x - m.pad) * v.res, y = (j + 1) * v.res * m.px - (q.y - m.pad) * v.res, ll = unmerc(x, y);
+            return { x: x, y: y, lng: ll[0], lat: ll[1], g: q.g };
+          }));
+        } catch (e) { no(e); }
+      };
+      img.onerror = no;
+      img.src = 'data/safety/' + k + '.png?b=' + m.built;
+    }).catch(function (e) { delete sfCells[k]; throw e; });
+    return sfCells[k];
   }
   /* 경광등 누르면: 등급 설명 + 가까운 경찰관서(카카오) + 범죄 통계·위치정보 */
   function sfShow(p) {
@@ -986,7 +1007,7 @@
   }
   function setSafetyOpacity(v) {
     safetyOpacity = v;
-    Object.keys(sfMarks).forEach(function (k) { sfMarks[k].getElement().style.opacity = v; });
+    Object.keys(sfMarks).forEach(function (k) { sfMarks[k].setOpacity(String(v), String(v)); });
   }
 
   /* ═════════════ 치안·안전정보 — 경찰청 범죄 발생 지역별 통계 (v1.9) ═════════════
@@ -1155,6 +1176,7 @@
     refreshIncident();
     return Promise.resolve();
   }
+  window.OdigoIconBase = firstIconLayer;   /* 길찾기 선을 넣을 자리 */
   window.OdigoITS = { incidents: itsIncidents, ico: incIco };
 
   /* ═════════════ 패널 ═════════════ */

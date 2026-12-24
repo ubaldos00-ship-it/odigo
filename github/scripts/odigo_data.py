@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치
+"""어디고 공공데이터 자동 갱신 — 주차장 · CCTV 설치 위치 · 무인 단속카메라(2026-12-20 추가)
 
 GitHub Actions(6개월마다: 1월 1일·7월 1일)와 PC에서 똑같이 쓰는 스크립트.
   키:  환경변수 DATAGOKR_KEY (GitHub Secrets)  →  없으면 ../키보관/datagokr_key.txt
   결과: <odigo 폴더>/data/parking/  (0.5° 격자,  meta.json)
         <odigo 폴더>/data/cctv/     (0.05° 격자, meta.json)
+        <odigo 폴더>/data/cameras/  (0.5° 격자, meta.json) — 길찾기 단속카메라 표시·음성용
 
 실행 예:
   python3 odigo_data.py odigo                 # 둘 다
@@ -303,15 +304,93 @@ def build_cctv(key, odigo_dir, cache_dir=None, workers=4):
     print('       변경구분', dict(upd), '· 설치목적', purposes)
 
 
+# ───────── 무인 단속카메라 (전국무인교통단속카메라표준데이터) ─────────
+CAM_URL = 'https://api.data.go.kr/openapi/tn_pubr_public_unmanned_traffic_camera_api'
+CAM_CELL = 0.5   # nav.js 가 읽는 격자: data/cameras/{floor(lat/0.5)}_{floor(lng/0.5)}.json
+
+
+def cam_page(key, page, rows=1000):
+    j = get_json(CAM_URL + '?serviceKey=' + key + '&' + urllib.parse.urlencode({'pageNo': page, 'numOfRows': rows, 'type': 'json'}))
+    body = (j.get('response') or j)['body']
+    items = body.get('items') or []
+    if isinstance(items, dict):
+        items = items.get('item') or []
+    if isinstance(items, dict):
+        items = [items]
+    return int(body['totalCount']), items
+
+
+def cam_kind(se, lim):
+    """단속구분 regltSe (실측 2026-12-20): 1 과속(제한속도 있음) · 2 신호·과속 · 3 신호 · 4 불법주정차 · 99 기타 · '01+02' 처럼 섞임
+    반환: 's' 과속 · 'sl' 신호·과속 · 'l' 신호 · None(주정차 등 운전 안내에 필요 없음)"""
+    codes = {c.strip().lstrip('0') for c in str(se or '').split('+') if c.strip()}
+    sp = '1' in codes or '2' in codes
+    sig = '2' in codes or '3' in codes
+    if sp and sig:
+        return 'sl'
+    if sp:
+        return 's'
+    if sig:
+        return 'l'
+    if lim and lim > 0:   # 기타(99)라도 제한속도가 있으면 과속으로
+        return 's'
+    return None
+
+
+def build_cameras(key, odigo_dir):
+    total, raw = cam_page(key, 1)
+    for p in range(2, math.ceil(total / 1000) + 1):
+        raw.extend(cam_page(key, p)[1])
+        time.sleep(0.2)
+    if len(raw) < total * 0.99:
+        sys.exit('단속카메라 행 수가 모자랍니다 (%d / %d)' % (len(raw), total))
+    # v8.2 단속하는 진행 방향 (도구/build_camdir.py 가 PC에서 계산) — 새로 생긴 카메라는 방향 없이 들어감
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cam_dir.json'), encoding='utf-8') as f:
+            dirs = json.load(f)
+    except (OSError, ValueError):
+        dirs = {}
+    cells, seen, kinds, dropped, skipped, refs = defaultdict(list), set(), Counter(), 0, 0, Counter()
+    for r in raw:
+        lat, lng = num(r.get('latitude')), num(r.get('longitude'))
+        if not in_korea(lat, lng):
+            dropped += 1
+            continue
+        lim = num(r.get('lmttVe'))
+        lim = int(lim) if lim and 0 < lim <= 130 else 0
+        k = cam_kind(r.get('regltSe'), lim)
+        if not k:
+            skipped += 1
+            continue
+        la, lo = round(lat, 5), round(lng, 5)
+        if (la, lo, k) in seen:
+            continue
+        seen.add((la, lo, k))
+        kinds[k] += 1
+        refs[s(r.get('referenceDate'))] += 1
+        key5 = '%.5f,%.5f' % (la, lo)
+        cells[cell_id(la, lo, CAM_CELL)].append([la, lo, lim, k] + ([dirs[key5]] if key5 in dirs else []))
+    kept = sum(len(v) for v in cells.values())
+    meta = {'source': '공공데이터포털 전국무인교통단속카메라표준데이터 (경찰청·지자체)', 'built': date.today().isoformat(),
+            'referenceDate': refs.most_common(1)[0][0] if refs else '', 'count': kept, 'raw': len(raw),
+            'dropped': dropped, 'skippedParking': skipped, 'kinds': dict(kinds), 'cell': CAM_CELL,
+            'format': '[위도, 경도, 제한속도(0=없음), 구분 s=과속 sl=신호·과속 l=신호, (있으면) 단속하는 진행 방향 0~359°(북 0·동 90), -1=양방향]'}
+    size = write_cells(os.path.join(odigo_dir, 'data', 'cameras'), cells, meta)
+    print('[단속카메라] 원자료 %d · 저장 %d대 · 주정차 등 제외 %d · 좌표오류 %d · 격자 %d개 · %.1fMB'
+          % (len(raw), kept, skipped, dropped, len(cells), size / 1e6), dict(kinds))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('odigo_dir', help='어디고 폴더 (저장소의 odigo, 또는 어디고/vX.Y)')
-    ap.add_argument('--only', choices=['parking', 'cctv'])
+    ap.add_argument('--only', choices=['parking', 'cctv', 'cameras'])
     ap.add_argument('--cache', help='CCTV 이어받기용 임시 폴더 (PC에서만)')
     a = ap.parse_args()
     key = load_key()
     if a.only in (None, 'parking'):
         build_parking(key, a.odigo_dir)
+    if a.only in (None, 'cameras'):
+        build_cameras(key, a.odigo_dir)
     if a.only in (None, 'cctv'):
         try:
             build_cctv(key, a.odigo_dir, a.cache)
