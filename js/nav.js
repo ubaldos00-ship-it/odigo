@@ -1,3 +1,4 @@
+/* 어디고 v8.4 (2026-12-26) 안내 막대에 현재 주행 도로 이름과 제한속도 표시 */
 /* 어디고 v6.6 (2026-12-21) 길 안내 중 경로 위 돌발상황(공사·사고·기상·재난)·주의운전구간을 지도에 표시하고 미리 음성으로 알림 (자료: nearby.js OdigoITS)
    어디고 v7.0 (2026-12-23) 경유지 최대 5곳 — 구간마다 계산해 이어 붙임(중계 서버는 그대로), 안내 중 경유지 도착·건너뛰기
    어디고 v6.5 (2026-12-20) 안내 중 경로 범위를 주변정보(교통상황)에 알려 줌 — OdigoNav.routeBox()
@@ -364,9 +365,9 @@
     }).then(function (d) {
       var rt = d && d.routes && d.routes[0];
       if (!rt || rt.result_code !== 0) return null;
-      var c = [], ts = [], steps = [], gs = [];   /* ts[i] = c[i]→c[i+1] 구간의 교통 상태 */
+      var c = [], ts = [], ns = [], steps = [], gs = [];   /* ts[i] = c[i]→c[i+1] 구간의 교통 상태 */
       (rt.sections || []).forEach(function (sec) {
-        (sec.roads || []).forEach(function (rd) { var v = rd.vertexes || []; for (var i = 0; i + 1 < v.length; i += 2) { var p = [v[i], v[i + 1]]; var l = c[c.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) { if (l) ts[c.length - 1] = rd.traffic_state || 0; c.push(p); } } });
+        (sec.roads || []).forEach(function (rd) { var v = rd.vertexes || []; for (var i = 0; i + 1 < v.length; i += 2) { var p = [v[i], v[i + 1]]; var l = c[c.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) { if (l) { ts[c.length - 1] = rd.traffic_state || 0; ns[c.length - 1] = rd.name || ''; } c.push(p); } } });
         gs = gs.concat(sec.guides || []);
       });
       if (c.length < 2) return null;
@@ -375,7 +376,7 @@
         if (g.type === 101) txt = '목적지 도착';
         steps.push({ text: txt, voice: txt, icon: kIcon(g.type), distance: nx ? nx.distance || 0 : 0, time: nx ? nx.duration || 0 : 0, loc: [g.x, g.y] });
       });
-      return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, ts: ts, steps: steps };
+      return { src: 'kakao', mode: mode, distance: rt.summary.distance, duration: rt.summary.duration, coords: c, ts: ts, ns: ns, steps: steps };
     });
   }
   /* 한 구간(두 지점): 카카오 → Valhalla → OSRM */
@@ -400,7 +401,7 @@
   }
   /* v7.0 구간들을 한 경로로 이어 붙임. viaSi = 경유지마다 경로 위 번호 */
   function join(rs, pts, mode) {
-    var out = { mode: mode, distance: 0, duration: 0, coords: [], ts: [], steps: [], viaSi: [], legs: [] }, src = {};
+    var out = { mode: mode, distance: 0, duration: 0, coords: [], ts: [], ns: [], steps: [], viaSi: [], legs: [] }, src = {};
     rs.forEach(function (r, i) {
       fixSi(r); src[r.src] = 1;
       var base = out.coords.length, v = pts[i + 1], lastLeg = i === rs.length - 1;
@@ -411,7 +412,7 @@
         if (k === r.steps.length - 1 && !lastLeg) { q.text = '경유지 ' + v.no + ' · ' + v.name; q.voice = '경유지 ' + v.no + ', ' + v.name; q.icon = '📍'; q.si = base + r.coords.length - 1; q.distance = q.time = 0; }
         out.steps.push(q);
       });
-      for (var t = 0; t < r.coords.length; t++) out.ts.push((r.ts && r.ts[t]) || 0);
+      for (var t = 0; t < r.coords.length; t++) { out.ts.push((r.ts && r.ts[t]) || 0); out.ns.push((r.ns && r.ns[t]) || ''); }
       out.coords = out.coords.concat(r.coords);
       if (!lastLeg) out.viaSi.push(out.coords.length - 1);
       out.distance += r.distance; out.duration += r.duration;
@@ -524,6 +525,8 @@
     return { type: 'FeatureCollection', features: out };
   }
   function draw() {
+    /* v8.4 지도가 다 열리기 전에 경로가 먼저 나오면 지도를 기다렸다가 그림 */
+    if (!A().map.style || !A().map.style._loaded) { setTimeout(function () { if (st.route) draw(); }, 400); return; }
     var map = A().map, data = routeData(st.route.coords, st.route.ts, 0);
     if (map.getSource('nv-route')) map.getSource('nv-route').setData(data);
     else {
@@ -568,7 +571,7 @@
     var c0 = st.route.coords; st.carH = c0.length > 1 ? bearing(c0[0][1], c0[0][0], c0[Math.min(3, c0.length - 1)][1], c0[Math.min(3, c0.length - 1)][0]) : 0;
     carMarker(c0[0][1], c0[0][0]); camera(c0[0][1], c0[0][0]);
     if (st.watch == null && navigator.geolocation) st.watch = navigator.geolocation.watchPosition(onPos, function () {}, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
-    bar(null);
+    spNow(); bar(null);
     /* 휴대폰은 버튼을 누른 순간에 처음 말해야 음성이 열림 */
     var s1 = st.steps[1];
     say('경로 안내를 시작합니다. ' + modeOf(st.route.mode).name + ', ' + sayDist(st.route.distance) + '.' + (s1 ? ' ' + sayDist(st.steps[0].distance) + ' 앞, ' + s1.voice : ''));
@@ -662,6 +665,7 @@
       else if (dN <= far && dN > near * 1.5 && !st.said['f' + k]) { st.said['f' + k] = 1; say(sayDist(dN) + ' 앞, ' + s.voice); }
     }
     hzCheck(la, lo, spd);
+    spNow(!tr.snap);
     bar([la, lo]);
   }
   function bar(pos, arrived) {
@@ -677,6 +681,7 @@
     el.innerHTML = '<div class="nv-main"><span class="nv-turn">' + t[1] + '</span><span class="nv-txt">' + (arrived ? '' : '<span class="nv-dist">' + fmtD(dNext) + '</span>') + '<b>' + esc(t[0]) + '</b>' +
       '<span class="nv-sum">' + esc(st.end.name) + (st.hzNext ? ' <span class="nv-hz">' + st.hzNext + '</span>' : '') + '</span></span>' +
       '<button class="nv-voice" id="nbVoice" title="음성 안내 켜기·끄기">' + (st.voice ? '🔊' : '🔇') + '</button></div>' +
+      (arrived ? '' : spHtml()) +
       (st.via.length && !arrived ? '<div class="nv-next">📍 경유' + st.via[0].no + ' <b>' + esc(st.via[0].name) + '</b>' + (st.route.viaSi && st.route.viaSi.length ? ' <span>' + fmtD(Math.max(0, st.cum[st.route.viaSi[0]] - pg)) + '</span>' : '') + '<button class="btn sm" id="nbSkip">건너뛰기</button></div>' : '') +
       '<div class="row">' + (st.follow ? '' : '<button class="btn primary" id="nbMe">🚗 현위치</button>') + '<button class="btn" id="nbFit">경로 전체</button><button class="btn" id="nbInfo">길찾기 창</button><button class="btn danger" id="nbEnd" style="margin-left:auto">안내 끝내기</button></div>';
     el.querySelector('#nbVoice').onclick = function () { setVoice(!st.voice); this.textContent = st.voice ? '🔊' : '🔇'; };
@@ -790,6 +795,123 @@
       if (h.k === 'cam' && d < 1000 && !st.hzNext) st.hzNext = (h.t === 'l' ? '🚦 ' : '📷 ') + fmtD(d) + (h.lim ? ' · ' + h.lim + 'km' : '');
       if (d <= lim && !h.said) { h.said = 1; say(h.k === 'cam' ? sayDist(d) + ' 앞, ' + camName(h) + (h.lim ? ', 제한 속도 ' + h.lim + '킬로미터' : '') + ' 입니다' : '과속방지턱이 있습니다'); }
     }
+  }
+
+  /* ───── 현재 주행 도로 이름과 제한속도 (어디고 v8.4 · 텐아르 v294) ─────
+     자료: 표준노드링크 MAX_SPD (data/links, 링크마다 한 방향). 안내 중에 앞쪽 8km 격자만 받음
+     ① 경로를 25m마다 찍고 30m 안·진행 방향 45° 안의 링크를 찾음 ② 이어지는 링크를 우선해 한 줄로 고름(고가·옆길·교차로에서 튀지 않게)
+     ③ 단속카메라 300m 앞~50m 뒤는 카메라의 제한속도를 씀 (표준노드링크와 카메라 값은 약 78%만 같음) */
+  var LINK_BASE = CAM_BASE.replace('cameras/', 'links/'), SP_STEP = 25, spCells = {};
+  function spCell(id) {
+    if (!spCells[id]) spCells[id] = Promise.all(['major', 'minor'].map(function (g) {
+      return fetch(LINK_BASE + g + '/' + id + '.json').then(function (r) { if (r.status === 404) return null; if (!r.ok) throw 0; return r.json(); });
+    })).then(function (a) { return a.filter(Boolean); }).catch(function () { delete spCells[id]; return null; });
+    return spCells[id];
+  }
+  function spBuild(r) {
+    var c = r.coords, cum = st.cum, tot = cum[cum.length - 1], sp = { r: r, s: [], runs: [], cur: null }, i = 0;
+    function at(d) {
+      d = Math.max(0, Math.min(tot, d)); while (i > 0 && cum[i] > d) i--; while (i < c.length - 2 && cum[i + 1] < d) i++;
+      var L = cum[i + 1] - cum[i], t = L ? (d - cum[i]) / L : 0; return [c[i][1] + (c[i + 1][1] - c[i][1]) * t, c[i][0] + (c[i + 1][0] - c[i][0]) * t];
+    }
+    for (var d = 0; d <= tot; d += SP_STEP) {
+      var a = at(d - 10), b = at(d + 10), p = at(d), id = Math.floor(p[0] / 0.5) + '_' + Math.floor(p[1] / 0.5), last = sp.runs[sp.runs.length - 1];
+      if (!last || last.id !== id) sp.runs.push(last = { id: id, a: sp.s.length, st: 0, at: 0 });
+      last.b = sp.s.length; sp.s.push({ la: p[0], lo: p[1], h: bearing(a[0], a[1], b[0], b[1]), n: (r.ns && r.ns[i]) || '' });
+    }
+    return sp;
+  }
+  function spName(n) { n = String(n || '').trim(); return n === '-' ? '' : n; }
+  function spMatch(S, a, b, files) {
+    var G = 0.001, want = {}, near = {}, k, x, y;
+    for (k = a; k <= b; k++) for (x = -1; x <= 1; x++) for (y = -1; y <= 1; y++) want[(Math.floor(S[k].la / G) + x) + '_' + (Math.floor(S[k].lo / G) + y)] = 1;
+    files.forEach(function (f) {
+      f.l.forEach(function (l) {
+        var e = l[3], px = e[0] / 1e5, py = e[1] / 1e5, X = e[0], Y = e[1], L = null;
+        for (var j = 2; j < e.length; j += 2) {
+          X += e[j]; Y += e[j + 1]; var qx = X / 1e5, qy = Y / 1e5, n = Math.ceil(Math.max(Math.abs(qx - px), Math.abs(qy - py)) / G * 2) || 1, seen = '';
+          for (var t = 0; t <= n; t++) {
+            var key = Math.floor((py + (qy - py) * t / n) / G) + '_' + Math.floor((px + (qx - px) * t / n) / G); if (key === seen || !want[key]) continue; seen = key;
+            if (!L) L = { id: l[0], n: spName(f.n[l[1]]), rk: l[2], ms: l[4] || 0, s: e[0] + ',' + e[1] };
+            (near[key] = near[key] || []).push([[px, py], [qx, qy], L]);
+          }
+          px = qx; py = qy;
+        }
+        if (L) L.e = X + ',' + Y;
+      });
+    });
+    var prev = null, back = [];
+    for (k = a; k <= b; k++) {
+      var q = S[k], by = {}, cs = [{ L: null, c: 4 }], gy = Math.floor(q.la / G), gx = Math.floor(q.lo / G), qn = spName(q.n).replace(/\s/g, '');
+      for (x = -1; x <= 1; x++) for (y = -1; y <= 1; y++) (near[(gy + x) + '_' + (gx + y)] || []).forEach(function (g) {
+        var dist = segD(q.la, q.lo, g[0], g[1]); if (dist > 30) return;
+        var df = Math.abs((bearing(g[0][1], g[0][0], g[1][1], g[1][0]) - q.h + 540) % 360 - 180); if (df > 45) return;
+        var co = dist / 8 + df / 25 + (qn && g[2].n && g[2].n.replace(/\s/g, '') !== qn ? 1.5 : 0), o = by[g[2].id];
+        if (!o) { by[g[2].id] = o = { L: g[2], c: co }; cs.push(o); } else if (co < o.c) o.c = co;
+      });
+      cs.forEach(function (o) {
+        o.t = o.c; o.p = -1; if (!prev) return; var m = 1e9;
+        prev.forEach(function (v, vi) {
+          var tr = v.L === o.L ? 0 : !v.L || !o.L ? 1 : v.L.e === o.L.s ? 0.3 : 2.5; if (v.t + tr < m) { m = v.t + tr; o.p = vi; }
+        });
+        o.t += m;
+      });
+      back.push(cs); prev = cs;
+    }
+    var bi = 0; prev.forEach(function (o, n) { if (o.t < prev[bi].t) bi = n; });
+    for (k = b; k >= a; k--) { var w = back[k - a][bi]; S[k].L = w.L; bi = w.p; }
+  }
+  /* 다듬기: 앞뒤 제한속도가 같은 짧은 빈칸(1km까지)을 채우고, 고속도로에서 잠깐(300m까지) 섞인 옆 연결로 값을 앞뒤 값으로 바꿈 */
+  function spSmooth(S, a, b) {
+    var g = [], k;
+    for (k = a; k <= b; k++) {
+      var L = S[k].L; S[k].ms = L ? L.ms : 0; S[k].rk = L ? L.rk : 0;
+    }
+    function put(w, o) { for (var j = w.a; j <= w.b; j++) { S[j].ms = o.ms; S[j].rk = o.rk; } }
+    function runs() { g = []; for (var j = a; j <= b; j++) { var l = g[g.length - 1]; if (l && l.ms === S[j].ms) l.b = j; else g.push({ a: j, b: j, ms: S[j].ms, rk: S[j].rk }); } }
+    function pass(ok) { runs(); for (var i = 1; i < g.length - 1; i++) { var p = g[i - 1], w = g[i], n = g[i + 1]; if (p.ms && p.ms === n.ms && spName(S[p.b].n) === spName(S[n.a].n) && ok(w, (w.b - w.a + 1) * SP_STEP, p)) put(w, p); } }
+    function fill() { pass(function (w, m) { return !w.ms && m <= 1000; }); }
+    fill(); pass(function (w, m, p) { return w.ms < p.ms && p.ms >= 80 && m <= 300 && /고속도로/.test(S[w.a].n); }); fill();
+  }
+  /* 앞쪽 8km 안에 드는 격자를 받아 맞춤. 실패하면 30초 뒤 다시 */
+  function spLoad(sp) {
+    sp.runs.forEach(function (u, n) {
+      if (u.st || u.a * SP_STEP > st.pg + 8000 || u.b * SP_STEP < st.pg - 200 || Date.now() - u.at < 30000) return;
+      u.st = 1; u.at = Date.now();
+      var ids = {}; [n - 1, n, n + 1].forEach(function (j) { if (sp.runs[j]) ids[sp.runs[j].id] = 1; });   /* 링크는 가운데 점의 격자에 들어 있어 이웃 격자도 봄 */
+      Promise.all(Object.keys(ids).map(spCell)).then(function (fs) {
+        if (sp !== st.sp) return;
+        if (fs.some(function (f) { return !f; })) { u.st = 0; return; }
+        spMatch(sp.s, u.a, u.b, [].concat.apply([], fs)); spSmooth(sp.s, u.a, u.b); u.st = 2;
+        if (st.guiding) { spNow(); bar(st.prev); }
+      }).catch(function () { u.st = 3; });
+    });
+  }
+  function spCam(rk) {
+    var best = 0, bd = 1e9, hw = rk === 101 || rk === 102;
+    st.hz.forEach(function (h) {
+      if (h.k !== 'cam' || !h.lim) return;
+      if (h.pg == null) { var c = st.route.coords, q = segP(h.lat, h.lng, c[h.i], c[h.i + 1]); h.off = q[0]; h.pg = st.cum[h.i] + (st.cum[h.i + 1] - st.cum[h.i]) * q[1]; }
+      if (!(h.a >= 0) && (hw || h.off > 20)) return;   /* 방향을 모르는 카메라는 옆길·아랫길 것일 수 있음 */
+      var d = h.pg - st.pg; if (d < -50 || d > 300) return;
+      if (Math.abs(d) < bd) { bd = Math.abs(d); best = h.lim; }
+    });
+    return best;
+  }
+  /* 지금 달리는 도로 → st.sp.cur = { n 도로 이름, ms 제한속도, cam 카메라 값인지 } */
+  function spNow(off) {
+    if (!st.route) return;
+    if (!st.sp || st.sp.r !== st.route) st.sp = spBuild(st.route);
+    var sp = st.sp; spLoad(sp);
+    if (off) { sp.cur = null; return; }   /* 경로에서 벗어나면 표시하지 않음 */
+    var k = Math.min(sp.s.length - 1, Math.round((st.pg || 0) / SP_STEP)), q = sp.s[k], L = q.L, v = q;
+    for (var j = 1; !v.ms && j <= 4 && k - j >= 0; j++) v = sp.s[k - j];   /* 빈칸은 100m까지만 앞 값 */
+    var cam = spCam(v.rk);
+    sp.cur = { n: spName(q.n) || (L ? L.n : ''), ms: cam || v.ms || 0, cam: !!cam };
+  }
+  function spHtml() {
+    var c = st.sp && st.sp.r === st.route && st.sp.cur; if (!c || (!c.n && !c.ms)) return '';
+    return '<div class="nv-road">' + (c.ms ? '<span class="nv-lim' + (c.ms > 99 ? ' w' : '') + '">' + c.ms + '</span>' : '') + '<span class="nv-rn"><small>현재 주행 도로</small><b>' + esc(c.n || '이름 없는 도로') + '</b></span><span class="nv-lt">' + (c.ms ? '제한속도 <b>' + c.ms + '</b>km/h' + (c.cam ? '<small>단속카메라 기준</small>' : '') : '제한속도 정보 없음') + '</span></div>';
   }
 
   /* 안내창 끌어서 옮기기 (위아래로) */

@@ -950,3 +950,10 @@ body.nav-mode .wx-chip, body.sr-open .wx-chip, body.lp-open .wx-chip { display: 
 .wx-pwn { background: #fff0f0; border: 1px solid #ffa8a8; color: #a51111; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; margin: 8px 0; line-height: 1.5; }
 .wx-pwn b, .wx-warn b { font-weight: 800; } .wx-pwn small, .wx-warn small { font-weight: 500; }
 .wx-all { margin: 6px 0; font-size: 12.5px; } .wx-all summary { cursor: pointer; color: var(--soft); padding: 4px 0; } .wx-all p { margin: 4px 0; line-height: 1.55; word-break: keep-all; }
+/* 현재 주행 도로·제한속도 */
+.nv-road { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; background: #f1f3f5; border-radius: 12px; color: #212529; }
+.nv-lim { flex: none; box-sizing: border-box; width: 46px; height: 46px; border: 5px solid #e03131; border-radius: 50%; background: #fff; color: #111; font-size: 19px; font-weight: 900; line-height: 36px; text-align: center; letter-spacing: -.5px; } .nv-lim.w { font-size: 16px; }
+.nv-road .nv-rn { flex: 1; min-width: 0; }
+.nv-road small { display: block; font-size: 11.5px; color: #5c636a; }
+.nv-road .nv-rn b { display: block; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-road .nv-lt { flex: none; text-align: right; font-size: 12.5px; color: #495057; } .nv-road .nv-lt b { font-size: 16px; color: #c92a2a; }
