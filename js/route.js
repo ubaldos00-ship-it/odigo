@@ -57,15 +57,17 @@
         var s = x.s, nm = String(s.name || '').replace(/#\d+/g, '').trim(), tel = telOf(s), r = reg(s);
         if (nm === '이름 없는 조사구' || nm === '없음') nm = '';
         var k = [s.type, nm, r.sido || '', r.sigungu || ''].join('|');
-        var g = nm && gs.filter(function (y) { return y.k === k && (!y.tel || !tel || y.tel === tel); })[0];   /* 같은 이름이라도 전화번호가 다르면 다른 농가 */
+        var g = s.fid && gs.filter(function (y) { return y.type === s.type && y.fid === s.fid; })[0] ||   /* v8.9 「이 농가에 추가」로 묶은 것 먼저 */
+          nm && gs.filter(function (y) { return y.k === k && (!y.tel || !tel || y.tel === tel) && (!y.fid || !s.fid || y.fid === s.fid); })[0];   /* 같은 이름이라도 전화번호가 다르면 다른 농가 */
         if (!g) gs.push(g = { k: k, nm: nm, type: s.type, tel: tel, l: [] });
         if (!g.tel) g.tel = tel;
+        if (!g.fid) g.fid = s.fid || '';
         g.l.push(s);
       });
     gs.forEach(function (g) { var h = g.l.filter(isDaeji); g.home = h.length > 0; g.rep = h.filter(okLL)[0] || h[0] || g.l.filter(okLL)[0] || g.l[0]; });
     gs.forEach(function (g) {
       /* 다른 시군구에 있는 논·밭만 따로 묶인 것은 뺌 (같은 농가의 대지가 이미 있음) */
-      if (!g.home && g.nm && gs.some(function (x) { return x.home && x.type === g.type && x.nm === g.nm && (!x.tel || !g.tel || x.tel === g.tel); })) return;
+      if (!g.home && g.nm && gs.some(function (x) { return x.home && x.type === g.type && x.nm === g.nm && (!x.tel || !g.tel || x.tel === g.tel) && (!x.fid || !g.fid || x.fid === g.fid); })) return;
       if (o.memo && !g.l.some(function (s) { return memo[s.id]; })) return;
       var r = reg(g.rep);
       if ((f.sido && r.sido !== f.sido) || (f.sigungu && r.sigungu !== f.sigungu) || (f.emd && r.emd !== f.emd)) return;
