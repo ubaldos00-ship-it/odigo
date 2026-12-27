@@ -186,6 +186,31 @@
     });
   }
 
+  /* ───── v8.8 최근 목적지: 경로를 계산한 도착지 10곳 (이 기기에만). 집·사무실은 위에 버튼이 있어 뺌 ───── */
+  function rememberEnd(p) {
+    var R = A().recentDest; if (!R || !p) return;
+    if (['home', 'work'].some(function (k) { var f = favGet(k); return f && distM(f.lat, f.lng, p.lat, p.lng) < 5; })) return;
+    R.add(p);
+  }
+  function recentHtml() {
+    var l = A().recentDest ? A().recentDest.list() : []; if (!l.length) return '';
+    return '<details class="nv-rc"' + (st.end ? '' : ' open') + '><summary>🕘 최근 목적지 <em>' + l.length + '</em><button type="button" data-rdall>모두 지우기</button></summary>' + l.map(function (x, i) {
+      return '<div class="rc-row"><button type="button" class="sr-item" data-rd="' + i + '"><b>' + (x.site ? '<small class="muted">내 조사구</small> ' : '') + esc(x.name) + '</b>' + (x.addr && x.addr !== x.name ? '<span>' + esc(x.addr) + '</span>' : '') + '</button><button type="button" class="rc-x" data-rdx="' + i + '" aria-label="' + esc(x.name) + ' 지우기">✕</button></div>';
+    }).join('') + '</details>';
+  }
+  function bindRecent(body) {
+    var box = body.querySelector('.nv-rc'); if (!box) return;
+    var l = A().recentDest.list();
+    function redraw() {
+      var t = document.createElement('div'), o = box.open; t.innerHTML = recentHtml();
+      if (!t.firstChild) { box.remove(); return; }
+      t.firstChild.open = o; box.replaceWith(t.firstChild); bindRecent(body);
+    }
+    box.querySelectorAll('[data-rd]').forEach(function (b) { b.addEventListener('click', function () { var x = l[+b.getAttribute('data-rd')]; setPt('end', { name: x.name, lat: +x.lat, lng: +x.lng }); }); });
+    box.querySelectorAll('[data-rdx]').forEach(function (b) { b.addEventListener('click', function () { A().recentDest.del(l[+b.getAttribute('data-rdx')].key); redraw(); }); });
+    box.querySelector('[data-rdall]').addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); A().recentDest.del(); redraw(); A().toast('최근 목적지를 모두 지웠습니다'); });
+  }
+
   /* ───── 길찾기 창 ───── */
   function open(o) {
     o = o || {};
@@ -202,6 +227,7 @@
       viaHtml() +
       '<div class="nv-pick"><b>🔴 도착</b><div class="val">' + ptHtml(st.end) + '</div><button class="btn sm" id="nvSwap" title="출발·도착 바꾸기">⇅</button></div>' +
       '<div class="row" style="margin-top:0"><button class="btn sm" data-p="end:site">내 조사구</button><button class="btn sm" data-p="end:map">지도에서</button><button class="btn sm" data-p="end:search">🔍 검색</button></div>' +
+      recentHtml() +
       '<label class="fld">경로 고르기</label><div class="nv-modes">' + MODES.map(function (m) {
         var a = st.alt[m.id];
         return '<button type="button" class="nv-mode' + (st.mode === m.id ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b>' + (m.sub ? '<i>' + m.sub + '</i>' : '') + '<small>' + (a ? fmtD(a.distance) + ' · ' + fmtT(a.duration) : (st.start && st.end ? '…' : '')) + '</small></button>';
@@ -211,6 +237,7 @@
       (st.route ? '<div class="row"><button class="btn sm" id="nvClear">경로 지우기</button></div>' : '') +
       '<p class="muted">경로는 <b>카카오모빌리티 길찾기</b>(실시간 교통·회전 제한 반영)로 계산합니다. 카카오가 안 되거나 하루 무료 한도를 넘으면 OpenStreetMap 도로 자료(Valhalla·OSRM 공개 서버)로 계산하며, 이때는 교통 상황이 반영되지 않습니다. 운전 중에는 카카오맵·네이버지도·T맵 안내도 함께 확인하세요.</p>';
     var body = A().openSheet('🧭 어디고 길찾기', html);
+    bindRecent(body);
     body.querySelectorAll('[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-p').split(':'), which = k[0];
@@ -253,7 +280,7 @@
     route(a, b, me, false, false, v).then(function (r) {
       if (!same()) return;   /* 계산하는 사이 지점이 바뀌면 버림 */
       if (!r) { var o = $('nvOut'); if (o) o.innerHTML = '<p class="muted">경로를 찾지 못했습니다. <button class="btn sm" id="nvRetry">다시 계산</button></p>', o.querySelector('#nvRetry').addEventListener('click', function () { st.calcKey = null; go(); }); return; }
-      st.alt[me] = r;
+      st.alt[me] = r; rememberEnd(b);
       if (st.mode === me) { useRoute(r); fitRoute(); if (!st.picking) open(); }
       /* 카카오 경로면 다른 경로는 미리 계산하지 않음(무료 한도 아끼기) — 버튼을 누를 때 계산 */
       var rest = MODES.filter(function (m) { return m.id !== me && !st.alt[m.id]; }), k = 0, useK = r.src === 'kakao';
