@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v8.4';
+  var APP_VERSION = 'v8.5';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -537,6 +537,7 @@
     b.appendChild(e.pane);
     $('sheetTitle').textContent = e.title; curTitle = e.title; curView = e.view;
     setSheetMin(false); b.scrollTop = e.top || 0; updBack();
+    if (noDirty && lastList && /plist-item/.test(e.pane.innerHTML) && e.pane.querySelector('#lsMap')) { openList(lastList); return; }   /* v8.5 번호를 바꾼 뒤에는 목록을 새로 그림 */
     if (e.view && findSite(e.view)) openSite(e.view, { refresh: true });   /* 조사구 카드는 최신 내용으로 다시 그림 */
   }
   function closeSheet(force) { if (sheetLocked && force !== true) return; sheetLocked = false; navStack = []; $('sheetClose').hidden = false; $('sheet').hidden = true; $('sheetBackdrop').hidden = true; updBack(); }
@@ -571,7 +572,7 @@
     map.easeTo({ center: [s.lng, s.lat], zoom: zoom || map.getZoom(), offset: [0, -Math.round(sh / 2)], duration: 600 });
   }
   /* v3.9: 조사구 카드를 닫으면 보던 업무 목록이 다시 나옴 (목록에서 닫으면 그때 닫힘) */
-  var lastList = null;
+  var lastList = null, noDirty = false;
   $('sheetClose').addEventListener('click', function () {
     var s = curView && findSite(curView);
     if (s && lastList && lastList.div === s.division) { var o = lastList; closeSheet(); openList(o); return; }
@@ -953,6 +954,7 @@
       '</div>';
   }
   function openList(o) {
+    noDirty = false;
     o = o || {};
     var d = divOf(o.div);
     if (!d) { openAllList(); return; }
@@ -966,6 +968,7 @@
     var t = typeOf(d.id, o.type);
     html += '<p class="muted tab-hint">고른 업무 탭을 한 번 더 누르면 그 업무 핀만 지도에 모아 보여 줍니다.</p>';
     html += filterBar(o);
+    if (list.length && window.OdigoRoute) html += '<div class="rt-bar"><button class="btn" id="lsGuide">🧭 순서 안내</button><button class="btn" id="lsNum">🔢 번호 정하기</button><button class="btn primary" id="lsOpt">🛣 최적경로 <small>현재 위치에서 도로 기준 순서</small></button></div>';   /* v8.5 */
     html += list.length ? treeHtml(list, !!o.type) : '<p class="muted">' + (o.memo ? '메모가 있는 조사구가 없습니다.' : '이 조건의 조사구가 없습니다. 「＋ 추가」로 주소를 넣거나, 지도를 길게 누르거나 검색해서 등록하세요.') + '</p>';
     html += '<div class="row"><button class="btn" id="lsMap" style="flex:1">이 목록 지도에서 보기 (' + list.length + ')</button><button class="btn" id="lsHome">현황</button></div>' +
       '<div class="row"><button class="btn" id="lsShare" style="flex:1">📤 이 업무 자료 공유</button><button class="btn" id="lsXls" style="flex:1">📥 엑셀로 올리기</button></div>' +
@@ -996,6 +999,7 @@
     body.querySelectorAll('[data-memo]').forEach(function (b) { b.addEventListener('click', function () { openList({ div: d.id, type: o.type, crop: o.crop, f: o.f, memo: b.getAttribute('data-memo') === '1' }); }); });
     body.querySelector('#lsAdd').addEventListener('click', function () { openSiteForm({ division: d.id, type: o.type, crop: o.crop, byAddr: true }, null); });
     bindRows(body);
+    [['#lsGuide', 'guide'], ['#lsNum', 'numbers'], ['#lsOpt', 'opt']].forEach(function (x) { var b = body.querySelector(x[0]); if (b) b.addEventListener('click', function () { OdigoRoute[x[1]](lastList); }); });
     body.querySelector('#lsMap').addEventListener('click', function () { showOnMap(o); });
     body.querySelector('#lsHome').addEventListener('click', function () { openHome(d.id); });
     body.querySelector('#lsShare').addEventListener('click', function () { if (window.OdigoFiles) OdigoFiles.openExport({ div: d.id, type: o.type, crop: o.crop }); });
@@ -1530,7 +1534,7 @@
       });
     });
   }
-  function openVisitForm(s) {
+  function openVisitForm(s, done) {
     var body = openSheet('방문 기록(메모) · ' + dispName(s),
       '<label class="fld">방문 날짜</label><input type="date" class="inp" id="visitDate" value="' + todayStr() + '" max="' + todayStr() + '">' +
       '<label class="fld">결과</label><div class="vr-pick">' + VISIT_RESULTS.map(function (r, i) {
@@ -1541,7 +1545,7 @@
     body.querySelector('#visitSave').addEventListener('click', function () {
       var d = body.querySelector('#visitDate').value || todayStr(), r = (body.querySelector('input[name=vres]:checked') || {}).value || 'done';
       addVisitEvent(s.id, body.querySelector('#visitNote').value.trim(), d, r);
-      toast('방문 기록을 저장했습니다'); openSite(s.id);
+      toast('방문 기록을 저장했습니다'); if (done) done(); else openSite(s.id);
     });
   }
 
@@ -2317,6 +2321,14 @@
     getProfile: function () { return db.profile; }, openSite: function (id, o) { openSite(id, o); },
     fitSites: fitSites, previewMerge: previewMerge, exportBackup: function () { exportBackup(); },
     /* files.js(공유·엑셀)용 자료 창구 */
+    /* v8.5 순서 안내·최적경로(route.js)용 */
+    route: {
+      findSite: findSite, noOf: noOf, sortByNo: sortByNo, groupKey: groupKey, visitedToday: visitedToday, openVisitForm: openVisitForm, openList: openList,
+      selected: function () { return selectedId; },
+      renumber: function (s, n) { renumber(s, n); noDirty = true; persist(); },
+      setEmdOrder: function (a) { if (!db.profile) return false; db.profile.emdOrder = a; db.profile.updatedAt = nowIso(); persist(); return true; },
+      showPin: function (s) { selectedId = s.id; if (!markers[s.id]) { activeDiv = null; mapFilter = null; renderMarkers(); renderDivBtns(); } flyToVisible(s, Math.max(map.getZoom(), 15)); blinkPin(s.id); }
+    },
     data: {
       APP_VERSION: APP_VERSION, DIVISIONS: DIVISIONS, CROPS: CROPS, KINDS: KINDS, divOf: divOf, typeOf: typeOf,
       profile: function () { return db.profile; }, sites: function () { return db.sites; }, visits: function () { return db.visits; },

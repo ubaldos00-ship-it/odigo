@@ -689,7 +689,7 @@
     var me = el.querySelector('#nbMe'); if (me) me.onclick = function () { st.follow = true; var q = st.prev || (pos ? pos : null); if (q) camera(q[0], q[1]); bar(pos, arrived); };
     var sk = el.querySelector('#nbSkip'); if (sk) sk.onclick = viaSkip;
     el.querySelector('#nbInfo').onclick = function () { open({ noAuto: true }); };
-    el.querySelector('#nbEnd').onclick = function () { stop(); clearRoute(); A().toast('안내를 끝냈습니다'); };
+    el.querySelector('#nbEnd').onclick = function () { var end = st.end; stop(); clearRoute(); A().toast('안내를 끝냈습니다'); if (window.OdigoRoute) OdigoRoute.afterNav(end); };
     bindDrag(el);
     if (arrived) { st.guiding = false; if (st.watch != null) { try { navigator.geolocation.clearWatch(st.watch); } catch (e) {} st.watch = null; } }
   }
