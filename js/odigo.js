@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v8.6';
+  var APP_VERSION = 'v8.7';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -538,6 +538,7 @@
     $('sheetTitle').textContent = e.title; curTitle = e.title; curView = e.view;
     setSheetMin(false); b.scrollTop = e.top || 0; updBack();
     if (noDirty && lastList && /plist-item/.test(e.pane.innerHTML) && e.pane.querySelector('#lsMap')) { openList(lastList); return; }   /* v8.5 번호를 바꾼 뒤에는 목록을 새로 그림 */
+    if (e.pane.querySelector('.cal')) { openCal(calCur); return; }   /* v8.7 새 방문 기록을 달력에 바로 */
     if (e.view && findSite(e.view)) openSite(e.view, { refresh: true });   /* 조사구 카드는 최신 내용으로 다시 그림 */
   }
   function closeSheet(force) { if (sheetLocked && force !== true) return; sheetLocked = false; navStack = []; $('sheetClose').hidden = false; $('sheet').hidden = true; $('sheetBackdrop').hidden = true; updBack(); }
@@ -765,7 +766,7 @@
       }).join('') + '</div>';
     var un = unassigned().length;
     if (un) html += '<button class="home-un" data-un="1"><span>미분류 (v2.3에서 옮겨 온 장소 등)</span><b>' + un + '건 ›</b></button>';
-    html += '<div class="row"><button class="btn" id="hmMap" style="flex:1">지도에서 보기</button><button class="btn" id="hmGift">🎁 답례품 <i class="beta-t">beta</i></button><button class="btn" id="hmSet">⚙ 내 설정</button></div>' +
+    html += '<div class="row"><button class="btn" id="hmMap" style="flex:1">지도에서 보기</button><button class="btn" id="hmCal">📅 달력</button><button class="btn" id="hmGift">🎁 답례품 <i class="beta-t">beta</i></button><button class="btn" id="hmSet">⚙ 내 설정</button></div>' +
       '<div class="row home-divs">' + DIVISIONS.filter(function (x) { return x.id !== d.id; }).map(function (x) {
         return '<button class="btn sm" data-div="' + x.id + '">' + esc(x.name) + ' ' + countBy(x.id) + '</button>';
       }).join('') + '</div>';
@@ -776,6 +777,7 @@
     var ub = body.querySelector('[data-un]'); if (ub) ub.addEventListener('click', function () { openUnassigned(); });
     body.querySelector('#hmMap').addEventListener('click', function () { setActiveDiv(d.id); closeSheet(); fitSites(visibleSites()); });
     body.querySelector('#hmSet').addEventListener('click', function () { openProfile(false); });
+    body.querySelector('#hmCal').addEventListener('click', function () { openCal(); });
     body.querySelector('#hmGift').addEventListener('click', function () { openGifts({ div: d.id }); });
     body.querySelectorAll('[data-div]').forEach(function (b) { b.addEventListener('click', function () { openHome(b.getAttribute('data-div')); }); });
   }
@@ -808,7 +810,7 @@
     if (hiddenIds.length) html += '<button class="div-btn more" data-more="1">' + (divMoreOpen ? '접기' : '⋯ 분야') + '</button>';
     if (divMoreOpen) html += hiddenIds.map(btn).join('');
     if (unassigned().length) html += btn('_none');
-    box.innerHTML = html;
+    box.innerHTML = html; fitDivCol();
     function btn(id) {
       var d = divOf(id), n = id === '_none' ? unassigned().length : countBy(id);
       return '<button class="div-btn' + (activeDiv === id ? ' on' : '') + (id === mine ? ' mine' : '') + '" data-d="' + id + '" style="--c:' + (d ? d.color : UNASSIGNED_COLOR) + '">' +
@@ -824,6 +826,13 @@
     });
     var mb = box.querySelector('[data-more]'); if (mb) mb.addEventListener('click', function () { divMoreOpen = !divMoreOpen; renderDivBtns(); });
   }
+  /* v8.7 분야 버튼이 아래 버튼(주변정보…)에 닿지 않게: 남은 높이를 재서 넘치면 왼쪽 줄로 넘김 */
+  function fitDivCol() {
+    var box = $('divCol'), fc = document.querySelector('.fab-col'); if (!box || !fc || box.hidden) return;
+    var t = box.getBoundingClientRect().top, f = fc.getBoundingClientRect().top;
+    if (f > 0 && t > 0) box.style.maxHeight = Math.max(48, Math.floor(f - t - 10)) + 'px';
+  }
+  window.addEventListener('resize', function () { renderDivBtns(); });
   function setActiveDiv(id) { activeDiv = id; mapFilter = null; renderMarkers(); renderDivBtns(); }
   /* 목록 조건 그대로 지도에 핀만 남기고, 그 핀이 다 보이게 축소 */
   function showOnMap(o) {
@@ -1010,12 +1019,13 @@
   }
   /* 「내 조사 장소」: 분야별 건수 + 전체 트리 */
   function openAllList() {
-    var html = '<div class="tabs"><button class="tab" data-tab="today">오늘 방문 (' + todayPlanned().length + ')</button><button class="tab on">내 조사 장소 (' + db.sites.length + ')</button></div>' +
+    var html = '<div class="tabs"><button class="tab" data-tab="today">오늘 방문 (' + todayPlanned().length + ')</button><button class="tab on">내 조사 장소 (' + db.sites.length + ')</button><button class="tab" data-tab="cal">📅 달력</button></div>' +
       '<div class="row home-divs">' + DIVISIONS.map(function (x) { return '<button class="btn sm" data-div="' + x.id + '" style="border-color:' + x.color + '">' + esc(x.name) + ' ' + countBy(x.id) + '</button>'; }).join('') +
       (unassigned().length ? '<button class="btn sm" data-un="1">미분류 ' + unassigned().length + '</button>' : '') + '</div>';
     html += db.sites.length ? treeHtml(db.sites) : '<p class="muted">저장한 조사구가 없습니다. 위 검색창에서 찾거나 지도를 길게 눌러 조사구를 등록하세요.</p>';
     var body = openSheet('내 조사 장소', html);
     body.querySelector('[data-tab="today"]').addEventListener('click', openToday);
+    body.querySelector('[data-tab="cal"]').addEventListener('click', function () { openCal(); });
     body.querySelectorAll('[data-div]').forEach(function (b) { b.addEventListener('click', function () { openList({ div: b.getAttribute('data-div') }); }); });
     var ub = body.querySelector('[data-un]'); if (ub) ub.addEventListener('click', openUnassigned);
     bindRows(body);
@@ -1079,15 +1089,65 @@
   }
   function openToday() {
     var tl = todayPlanned();
-    var html = '<div class="tabs"><button class="tab on">오늘 방문 (' + tl.length + ')</button><button class="tab" data-tab="all">내 조사 장소 (' + db.sites.length + ')</button></div>';
+    var html = '<div class="tabs"><button class="tab on">오늘 방문 (' + tl.length + ')</button><button class="tab" data-tab="all">내 조사 장소 (' + db.sites.length + ')</button><button class="tab" data-tab="cal">📅 달력</button></div>';
     if (!tl.length) html += '<p class="muted">오늘 방문할 조사구가 없습니다. 조사구 카드에서 「＋ 오늘 방문에 추가」를 누르세요.</p>';
     else html += tl.map(function (v) { return siteRow(findSite(v.siteId), { noActs: true }); }).join('');
     if (tl.length > 1) html += '<div class="row"><button class="btn full" id="fitToday">오늘 방문 조사구 한눈에 보기</button></div>';
     var body = openSheet('오늘 방문', html);
+    body.querySelector('[data-tab="cal"]').addEventListener('click', function () { openCal(); });
     body.querySelector('[data-tab="all"]').addEventListener('click', openAllList);
     bindRows(body);
     var fit = body.querySelector('#fitToday');
     if (fit) fit.addEventListener('click', function () { closeSheet(); fitSites(tl.map(function (v) { return findSite(v.siteId); })); });
+  }
+  /* ───────── v8.7 방문 달력: 방문 기록(visits)을 날짜별로 보여 줌. 따로 저장하지 않으므로 기록과 늘 같음 ───────── */
+  var calCur = { mon: '', day: '' };
+  function visitsByDay(mon) {
+    var m = {};
+    db.visits.forEach(function (v) {
+      if (!v.date || v.date.slice(0, 7) !== mon || !(v.result || (v.events && v.events.length)) || !findSite(v.siteId)) return;
+      (m[v.date] = m[v.date] || []).push(v);
+    });
+    return m;
+  }
+  function visitRes(v) { return resultOf(v.result || 'done') || resultOf('etc'); }
+  function openCal(o) {
+    o = o || {};
+    var today = todayStr(), mon = o.mon || today.slice(0, 7), day = o.day || (mon === today.slice(0, 7) ? today : '');
+    calCur = { mon: mon, day: day };
+    var y = +mon.slice(0, 4), m = +mon.slice(5, 7), by = visitsByDay(mon), days = Object.keys(by).sort();
+    var first = new Date(y, m - 1, 1).getDay(), last = new Date(y, m, 0).getDate(), cnt = {}, total = 0;
+    days.forEach(function (d) { by[d].forEach(function (v) { var k = visitRes(v)[0]; cnt[k] = (cnt[k] || 0) + 1; total++; }); });
+    var html = '<div class="cal"><div class="cal-head"><button type="button" class="btn sm" data-mv="-1" aria-label="이전 달">‹</button><b>' + y + '년 ' + m + '월</b>' +
+      '<button type="button" class="btn sm" data-mv="1" aria-label="다음 달">›</button><button type="button" class="btn sm" data-mv="0">오늘</button></div>' +
+      '<div class="cal-sum">방문 <b>' + total + '</b>건' + (total ? ' · ' + days.length + '일' : '') + VISIT_RESULTS.filter(function (r) { return cnt[r[0]]; }).map(function (r) { return ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + ' ' + cnt[r[0]] + '</span>'; }).join('') + '</div>' +
+      '<div class="cal-g">' + ['일', '월', '화', '수', '목', '금', '토'].map(function (w, i) { return '<i class="w' + i + '">' + w + '</i>'; }).join('');
+    for (var e = 0; e < first; e++) html += '<span></span>';
+    for (var n = 1; n <= last; n++) {
+      var d = mon + '-' + pad(n), vs = by[d] || [], seen = {};
+      html += '<button type="button" class="cal-d w' + ((first + n - 1) % 7) + (d === today ? ' now' : '') + (d === day ? ' sel' : '') + (vs.length ? ' has' : '') + '" data-day="' + d + '" aria-label="' + m + '월 ' + n + '일 방문 ' + vs.length + '건"><b>' + n + '</b>' +
+        (vs.length ? '<em>' + vs.length + '건</em><small>' + vs.map(function (v) { var r = visitRes(v); if (seen[r[0]]) return ''; seen[r[0]] = 1; return '<u style="background:' + r[2] + '"></u>'; }).join('') + '</small>' : '') + '</button>';
+    }
+    html += '</div>';
+    if (day) {
+      var L = (by[day] || []).slice().sort(function (a, b) { var x = (a.events || [])[0], z = (b.events || [])[0]; return String(x && x.at || '') < String(z && z.at || '') ? -1 : 1; });
+      html += '<div class="cal-t"><b>' + (+day.slice(5, 7)) + '월 ' + (+day.slice(8)) + '일</b> 방문 ' + L.length + '건</div>' +
+        (L.length ? L.map(function (v) {
+          var s = findSite(v.siteId), r = visitRes(v), dv = divOf(s.division), ty = typeOf(s.division, s.type), ev = v.events || [], e0 = ev[ev.length - 1];
+          return '<button type="button" class="cal-v" data-vs="' + s.id + '" style="--c:' + siteColor(s) + '"><b>' + esc(dispName(s)) + ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + '</span></b>' +
+            '<small>' + esc([dv && dv.short, ty && ty.name, e0 && !e0.noTime && e0.at ? fmtTime(e0.at).split(' ')[1] : ''].filter(Boolean).join(' · ')) + '</small>' +
+            ev.filter(function (x) { return String(x.note || '').trim(); }).map(function (x) { return '<span>📝 ' + esc(x.note) + '</span>'; }).join('') + '</button>';
+        }).join('') : '<p class="muted">방문 기록이 없습니다.</p>');
+    }
+    html += '<p class="muted">조사구 카드의 「✔ 방문 기록(메모)」을 저장하면 그 날짜에 표시됩니다.</p></div>';
+    var body = openSheet('📅 방문 달력', html);
+    body.querySelectorAll('[data-mv]').forEach(function (b) {
+      b.addEventListener('click', function () { var k = +b.getAttribute('data-mv'); openCal(k ? { mon: monthStr(new Date(y, m - 1 + k, 1)) } : {}); });
+    });
+    body.querySelectorAll('[data-day]').forEach(function (b) {
+      b.addEventListener('click', function () { var top = $('sheetBody').scrollTop; openCal({ mon: mon, day: b.getAttribute('data-day') }); $('sheetBody').scrollTop = top; });
+    });
+    body.querySelectorAll('[data-vs]').forEach(function (b) { b.addEventListener('click', function () { openSite(b.getAttribute('data-vs')); }); });
   }
   $('btnPlaces').addEventListener('click', function () { openAllList(); });
   $('btnToday').addEventListener('click', function () { openToday(); });
@@ -1545,7 +1605,7 @@
     body.querySelector('#visitSave').addEventListener('click', function () {
       var d = body.querySelector('#visitDate').value || todayStr(), r = (body.querySelector('input[name=vres]:checked') || {}).value || 'done';
       addVisitEvent(s.id, body.querySelector('#visitNote').value.trim(), d, r);
-      toast('방문 기록을 저장했습니다'); if (done) done(); else openSite(s.id);
+      toast('방문 기록을 저장했습니다 · 달력에 표시됩니다'); if (done) done(); else openSite(s.id);
     });
   }
 
