@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v8.9';
+  var APP_VERSION = 'v9.0';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -2431,7 +2431,9 @@
       (OdigoStore.surveyExport ? OdigoStore.surveyExport() : Promise.resolve([])).then(function (sv) {
         return OdigoStore.exportFile({ sites: db.sites, visits: db.visits, profile: db.profile, surveys: sv }, { division: 'all', sites: db.sites.length, visits: db.visits.length, surveys: sv.length }, APP_VERSION, pw);
       }).then(function (o) {
-        download(o, 'odigo_backup_' + todayStr() + '.json'); toast('백업 파일을 저장했습니다'); closeSheet();
+        /* v9.0 파일 이름에 날짜_시-분-초: 하루에 여러 번 백업해도 구분됨 */
+        var t = new Date(), fn = 'odigo_backup_' + dateStr(t) + '_' + [t.getHours(), t.getMinutes(), t.getSeconds()].map(pad).join('-') + '.json';
+        download(o, fn); toast('백업 파일을 저장했습니다 · ' + fn); closeSheet();
         if (OdigoStore.markBackup) OdigoStore.markBackup();
       }, function () { toast('백업 파일을 만들지 못했습니다'); });
     });
