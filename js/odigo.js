@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v8.5';
+  var APP_VERSION = 'v8.6';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -2166,15 +2166,17 @@
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   /* v4.0 파일 암호: 사용자가 직접 정하고 2번 입력해 확인 (공통 암호 2026 폐지 — 예전 파일은 열 때 2026도 시도) */
+  /* v8.6 파일 암호는 9자 이상, 공백 없음 (텐아르와 같음). 여는 쪽은 검사하지 않아 예전 짧은 암호 파일도 열림 */
   function pwBox(id) {
-    return '<div class="pw-box"><label class="fld" style="margin-top:0">🔒 파일 암호 (4자 이상, 받을 사람에게는 따로 알려 주세요)</label>' +
+    return '<div class="pw-box"><label class="fld" style="margin-top:0">🔒 파일 암호 (9자 이상, 공백 없이. 받을 사람에게는 따로 알려 주세요)</label>' +
       '<input class="inp" type="password" id="' + id + '1" autocomplete="new-password" placeholder="암호">' +
       '<input class="inp" type="password" id="' + id + '2" autocomplete="new-password" placeholder="암호 한 번 더">' +
       '<div class="muted" id="' + id + 'M"></div></div>';
   }
   function pwGet(body, id) {
     var a = body.querySelector('#' + id + '1').value, b = body.querySelector('#' + id + '2').value, m = body.querySelector('#' + id + 'M');
-    if (a.length < 4) { m.innerHTML = '<span class="warn-t">암호를 4자 이상 넣어 주세요</span>'; toast('파일 암호를 4자 이상 넣어 주세요'); return null; }
+    if (/\s/.test(a)) { m.innerHTML = '<span class="warn-t">암호에 공백(띄어쓰기)을 넣을 수 없습니다</span>'; toast('암호에 공백을 넣을 수 없습니다'); return null; }
+    if (a.length < 9) { m.innerHTML = '<span class="warn-t">암호를 9자 이상 넣어 주세요 (지금 ' + a.length + '자)</span>'; toast('파일 암호를 9자 이상 넣어 주세요'); return null; }
     if (a !== b) { m.innerHTML = '<span class="warn-t">두 암호가 서로 다릅니다</span>'; toast('두 번 넣은 암호가 서로 다릅니다'); return null; }
     m.textContent = '✓ 두 암호가 같습니다'; return a;
   }
