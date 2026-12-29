@@ -1,4 +1,4 @@
-/* 어디고 v9.3 — 🔭 현장 미리보기: 브이월드 3D · 카카오 로드뷰 · 네이버 거리뷰
+/* 어디고 v9.4 — 🔭 현장 미리보기: 브이월드 3D · 카카오 로드뷰 · 네이버 거리뷰
    · 버튼을 누를 때만 불러옴(view3d.html · street.html을 iframe으로). 한 번에 한 화면, 바꾸거나 닫으면 iframe을 없앰
      → 늦게 온 응답은 지금 iframe의 것이 아니면 버림. 어디고 지도의 카카오·네이버 SDK와 섞이지 않음
    · 3D에서 도로를 누르면 그 자리 거리뷰(sub)가 3D 아래에 바로 열림. 이때만 두 화면을 함께 보여 줌
@@ -38,7 +38,7 @@
     show(kind || '3d');
   }
   /* ───── 3D 아래 거리뷰 ───── */
-  function streetUrl(kind, q, dir) { return 'street.html?v=9.3#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
+  function streetUrl(kind, q, dir) { return 'street.html?v=9.4#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
   function mkFrame(kind, src) { var f = document.createElement('iframe'); f.title = NAME[kind]; f.setAttribute('allow', 'fullscreen; accelerometer; gyroscope'); f.src = src; return f; }
   function subOff() {
     if (!st || !st.sub) return;
@@ -97,7 +97,7 @@
     drop(); st.kind = kind; st.failed = false; st.spot = null; st.dir = null; st.t0 = Date.now();
     box.querySelectorAll('[data-k]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === kind); });
     var v = box.querySelector('.pv-view'), q = st.q || st.pin; v.innerHTML = '';
-    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.3#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
+    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.4#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
     st.frame = f; v.appendChild(f);
     info(kind === '3d' ? '3D 지도를 불러오는 중… (처음 열 때 5MB 넘게 받습니다)' : NAME[kind] + '에서 가까운 촬영 지점을 찾는 중…');
     btns();
