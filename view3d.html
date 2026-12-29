@@ -60,6 +60,31 @@
     cv.addEventListener('pointercancel', function () { d = null; });
   }
   var spotE = null, pivot = null;
+  /* v9.7 촬영 지점의 보는 방향 부채꼴. 땅에 눕힌 도형이고 북쪽 기준으로 돎. 크기는 화면에서 늘 비슷하게(카메라 거리의 0.2배) */
+  var cone = null, coneDir = null, coneAt = null, HALF = 33;
+  function coneMake() {
+    var pos = [0, 0, 0], tri = [], line = [0, 1], n = 16, i, a;
+    for (i = 0; i <= n; i++) { a = (-HALF + 2 * HALF * i / n) * Math.PI / 180; pos.push(Math.sin(a), Math.cos(a), 0); if (i < n) tri.push(0, i + 2, i + 1); }
+    for (i = 1; i <= n; i++) line.push(i, i + 1); line.push(n + 1, 0);
+    function prim(idx, type, color) {
+      var g = new C.Geometry({ attributes: { position: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: new Float64Array(pos) }) }, indices: new Uint16Array(idx), primitiveType: type, boundingSphere: C.BoundingSphere.fromVertices(pos) });
+      return V.scene.primitives.add(new C.Primitive({ asynchronous: false, allowPicking: false, show: false,
+        geometryInstances: new C.GeometryInstance({ geometry: g, attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) } }),
+        appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true, closed: false, renderState: { depthTest: { enabled: false }, depthMask: false, cull: { enabled: false }, blending: C.BlendingState.ALPHA_BLEND } }) }));
+    }
+    cone = [prim(tri, C.PrimitiveType.TRIANGLES, C.Color.fromCssColorString('#1c7ed6').withAlpha(0.42)), prim(line, C.PrimitiveType.LINES, C.Color.WHITE)];
+    V.scene.preRender.addEventListener(conePut);
+  }
+  function conePut() {
+    if (!cone) return;
+    var on = !!coneAt && coneDir != null; cone[0].show = cone[1].show = on; if (!on) return;
+    var h = V.scene.globe.getHeight(C.Cartographic.fromDegrees(coneAt.ln, coneAt.la)), c = C.Cartesian3.fromDegrees(coneAt.ln, coneAt.la, (isFinite(h) ? h : 60) + 1);
+    var r = Math.max(8, Math.min(600, C.Cartesian3.distance(V.camera.positionWC, c) * 0.2)), m = C.Transforms.eastNorthUpToFixedFrame(c);
+    m = C.Matrix4.multiplyByMatrix3(m, C.Matrix3.fromRotationZ(-C.Math.toRadians(coneDir)), new C.Matrix4());
+    C.Matrix4.multiplyByUniformScale(m, r, m);
+    cone[0].modelMatrix = m; cone[1].modelMatrix = C.Matrix4.clone(m);
+  }
+  function coneShow() { try { if (!cone && coneAt && coneDir != null) coneMake(); } catch (e) { cone = null; } V.scene.requestRender(); }
   /* 사용자가 3D를 돌리면 보는 방향(북쪽 0도, 시계 방향)을 어디고에 알림. 어디고가 돌린 것은 알리지 않음 */
   var headed = null;
   function head() { return C.Math.toDegrees(V.camera.heading); }
@@ -139,8 +164,12 @@
       if (la != null) spotE = V.entities.add({ position: C.Cartesian3.fromDegrees(ln, la),
         point: { pixelSize: 14, color: C.Color.fromCssColorString('#1c7ed6'), outlineColor: C.Color.WHITE, outlineWidth: 3, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
         label: { text: '촬영 지점', font: 'bold 13px sans-serif', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, 22), heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
-      V.scene.requestRender();
+      coneAt = la == null ? null : { la: la, ln: ln }; if (la == null) coneDir = null;
+      coneShow();
     },
+    /* v9.7 거리뷰가 보는 방향(북쪽 0도, 시계 방향) */
+    cone: function (d) { if (!ready || !isFinite(d)) return; coneDir = d; coneShow(); },
+    coneState: function () { return cone && { show: cone[0].show, dir: coneDir }; },
     build: function () { if (ready) { showBuild(!bldOn); info(); } return bldOn; }
   };
 })();

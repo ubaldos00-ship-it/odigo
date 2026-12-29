@@ -39,7 +39,7 @@
     show(kind || '3d');
   }
   /* ───── 3D 아래 거리뷰 ───── */
-  function streetUrl(kind, q, dir) { return 'street.html?v=9.6#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
+  function streetUrl(kind, q, dir) { return 'street.html?v=9.7#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
   function mkFrame(kind, src) { var f = document.createElement('iframe'); f.title = NAME[kind]; f.setAttribute('allow', 'fullscreen; accelerometer; gyroscope'); f.src = src; return f; }
   function subOff() {
     if (!st || !st.sub) return;
@@ -98,7 +98,7 @@
     drop(); st.kind = kind; st.failed = false; st.spot = null; st.dir = null; st.t0 = Date.now();
     box.querySelectorAll('[data-k]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === kind); });
     var v = box.querySelector('.pv-view'), q = st.q || st.pin; v.innerHTML = '';
-    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.6#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
+    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.7#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
     st.frame = f; v.appendChild(f);
     info(kind === '3d' ? '3D 지도를 불러오는 중… (처음 열 때 5MB 넘게 받습니다)' : NAME[kind] + '에서 가까운 촬영 지점을 찾는 중…');
     btns();
@@ -155,7 +155,7 @@
   window.addEventListener('message', function (ev) {
     var d = ev.data;
     if (ev.origin !== location.origin || !d || !d.odigoPv || !st) return;
-    if (st.sub && st.sub.frame && ev.source === st.sub.frame.contentWindow) { if (d.t === 'fail') subFail(d.why); else if (d.t === 'spot') subSpot(d); else if (d.t === 'pov') fromStreet(d.pan); return; }
+    if (st.sub && st.sub.frame && ev.source === st.sub.frame.contentWindow) { if (d.t === 'fail') subFail(d.why); else if (d.t === 'spot') subSpot(d); else if (d.t === 'pov') { call('OD3', 'cone', d.pan); fromStreet(d.pan); } return; }
     if (!st.frame || ev.source !== st.frame.contentWindow || d.kind !== st.kind) return;
     if (d.t === 'fail') { fail(d.why); return; }
     clearTimeout(timer);
