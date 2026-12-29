@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v9.2';
+  var APP_VERSION = 'v9.3';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -1160,41 +1160,45 @@
   function visitsByDay(mon) {
     var m = {};
     db.visits.forEach(function (v) {
-      if (!v.date || v.date.slice(0, 7) !== mon || !(v.result || (v.events && v.events.length)) || !findSite(v.siteId)) return;
+      if (!v.date || v.date.slice(0, 7) !== mon || !(recorded(v) || v.planned) || !findSite(v.siteId)) return;
       (m[v.date] = m[v.date] || []).push(v);
     });
     return m;
   }
-  function visitRes(v) { return resultOf(v.result || 'done') || resultOf('etc'); }
+  /* v9.3 「오늘 방문」에 넣기만 하고 결과를 안 쓴 것도 달력에 남김: 오늘은 방문 예정, 지난 날은 결과 미입력 */
+  function recorded(v) { return !!(v.result || (v.events && v.events.length)); }
+  function visitRes(v) { return recorded(v) ? resultOf(v.result || 'done') || resultOf('etc') : ['plan', v.date < todayStr() ? '결과 미입력' : '방문 예정', '#868e96']; }
   function openCal(o) {
     o = o || {};
     var today = todayStr(), mon = o.mon || today.slice(0, 7), day = o.day || (mon === today.slice(0, 7) ? today : '');
     calCur = { mon: mon, day: day };
     var y = +mon.slice(0, 4), m = +mon.slice(5, 7), by = visitsByDay(mon), days = Object.keys(by).sort();
-    var first = new Date(y, m - 1, 1).getDay(), last = new Date(y, m, 0).getDate(), cnt = {}, total = 0;
-    days.forEach(function (d) { by[d].forEach(function (v) { var k = visitRes(v)[0]; cnt[k] = (cnt[k] || 0) + 1; total++; }); });
+    var first = new Date(y, m - 1, 1).getDay(), last = new Date(y, m, 0).getDate(), cnt = {}, total = 0, noRes = 0, plan = 0, recDays = {};
+    days.forEach(function (d) { by[d].forEach(function (v) { if (!recorded(v)) { if (d < today) noRes++; else plan++; return; } var k = visitRes(v)[0]; cnt[k] = (cnt[k] || 0) + 1; total++; recDays[d] = 1; }); });
     var html = '<div class="cal"><div class="cal-head"><button type="button" class="btn sm" data-mv="-1" aria-label="이전 달">‹</button><b>' + y + '년 ' + m + '월</b>' +
       '<button type="button" class="btn sm" data-mv="1" aria-label="다음 달">›</button><button type="button" class="btn sm" data-mv="0">오늘</button></div>' +
-      '<div class="cal-sum">방문 <b>' + total + '</b>건' + (total ? ' · ' + days.length + '일' : '') + VISIT_RESULTS.filter(function (r) { return cnt[r[0]]; }).map(function (r) { return ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + ' ' + cnt[r[0]] + '</span>'; }).join('') + '</div>' +
+      '<div class="cal-sum">방문 <b>' + total + '</b>건' + (total ? ' · ' + Object.keys(recDays).length + '일' : '') + VISIT_RESULTS.filter(function (r) { return cnt[r[0]]; }).map(function (r) { return ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + ' ' + cnt[r[0]] + '</span>'; }).join('') +
+      [[plan, '방문 예정'], [noRes, '결과 미입력']].map(function (x) { return x[0] ? ' <span class="vr" style="--c:#868e96">' + x[1] + ' ' + x[0] + '</span>' : ''; }).join('') + '</div>' +
       '<div class="cal-g">' + ['일', '월', '화', '수', '목', '금', '토'].map(function (w, i) { return '<i class="w' + i + '">' + w + '</i>'; }).join('');
     for (var e = 0; e < first; e++) html += '<span></span>';
     for (var n = 1; n <= last; n++) {
       var d = mon + '-' + pad(n), vs = by[d] || [], seen = {};
-      html += '<button type="button" class="cal-d w' + ((first + n - 1) % 7) + (d === today ? ' now' : '') + (d === day ? ' sel' : '') + (vs.length ? ' has' : '') + '" data-day="' + d + '" aria-label="' + m + '월 ' + n + '일 방문 ' + vs.length + '건"><b>' + n + '</b>' +
+      html += '<button type="button" class="cal-d w' + ((first + n - 1) % 7) + (d === today ? ' now' : '') + (d === day ? ' sel' : '') + (vs.length ? ' has' : '') + (vs.length && !vs.some(recorded) ? ' plan' : '') + '" data-day="' + d + '" aria-label="' + m + '월 ' + n + '일 방문 ' + vs.length + '건"><b>' + n + '</b>' +
         (vs.length ? '<em>' + vs.length + '건</em><small>' + vs.map(function (v) { var r = visitRes(v); if (seen[r[0]]) return ''; seen[r[0]] = 1; return '<u style="background:' + r[2] + '"></u>'; }).join('') + '</small>' : '') + '</button>';
     }
     html += '</div>';
     if (day) {
-      var L = (by[day] || []).slice().sort(function (a, b) { var x = (a.events || [])[0], z = (b.events || [])[0]; return String(x && x.at || '') < String(z && z.at || '') ? -1 : 1; });
-      html += '<div class="cal-t"><b>' + (+day.slice(5, 7)) + '월 ' + (+day.slice(8)) + '일</b> 방문 ' + L.length + '건</div>' +
+      var L = (by[day] || []).slice().sort(function (a, b) { var x = (a.events || [])[0], z = (b.events || [])[0]; if (!x && !z) return (a.order || 0) - (b.order || 0); if (!x || !z) return x ? -1 : 1; return String(x && x.at || '') < String(z && z.at || '') ? -1 : 1; });
+      html += '<div class="cal-t"><b>' + (+day.slice(5, 7)) + '월 ' + (+day.slice(8)) + '일</b> ' + L.length + '건</div>' +
         (L.length ? L.map(function (v) {
           var s = findSite(v.siteId), r = visitRes(v), dv = divOf(s.division), ty = typeOf(s.division, s.type), ev = v.events || [], e0 = ev[ev.length - 1];
           return '<button type="button" class="cal-v" data-vs="' + s.id + '" style="--c:' + siteColor(s) + '"><b>' + esc(dispName(s)) + ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + '</span></b>' +
             '<small>' + esc([dv && dv.short, ty && ty.name, e0 && !e0.noTime && e0.at ? fmtTime(e0.at).split(' ')[1] : ''].filter(Boolean).join(' · ')) + '</small>' +
-            ev.filter(function (x) { return String(x.note || '').trim(); }).map(function (x) { return '<span>📝 ' + esc(x.note) + '</span>'; }).join('') + '</button>';
+            ev.filter(function (x) { return String(x.note || '').trim(); }).map(function (x) { return '<span>📝 ' + esc(x.note) + '</span>'; }).join('') + '</button>' +
+            (recorded(v) ? '' : '<button type="button" class="btn sm cal-r" data-vr="' + s.id + '">✔ 방문 결과 넣기</button>');
         }).join('') : '<p class="muted">방문 기록이 없습니다.</p>');
     }
-    html += '<p class="muted">조사구 카드의 「✔ 방문 기록(메모)」을 저장하면 그 날짜에 표시됩니다.</p></div>';
+    html += '<p class="muted">「오늘 방문」에 넣은 조사구와 「✔ 방문 기록(메모)」이 그 날짜에 남습니다. 전체 백업에도 함께 들어갑니다.</p></div>';
     var body = openSheet('📅 방문 달력', html);
     body.querySelectorAll('[data-mv]').forEach(function (b) {
       b.addEventListener('click', function () { var k = +b.getAttribute('data-mv'); openCal(k ? { mon: monthStr(new Date(y, m - 1 + k, 1)) } : {}); });
@@ -1203,6 +1207,7 @@
       b.addEventListener('click', function () { var top = $('sheetBody').scrollTop; openCal({ mon: mon, day: b.getAttribute('data-day') }); $('sheetBody').scrollTop = top; });
     });
     body.querySelectorAll('[data-vs]').forEach(function (b) { b.addEventListener('click', function () { openSite(b.getAttribute('data-vs')); }); });
+    body.querySelectorAll('[data-vr]').forEach(function (b) { b.addEventListener('click', function () { openVisitForm(findSite(b.getAttribute('data-vr')), sheetBack, day); }); });
   }
   $('btnPlaces').addEventListener('click', function () { openAllList(); });
   $('btnToday').addEventListener('click', function () { openToday(); });
@@ -1503,10 +1508,10 @@
   function hasMemo(s) { return !!(String(s.memo || '').trim() || db.visits.some(function (v) { return v.siteId === s.id && (v.events || []).some(function (e) { return String(e.note || '').trim(); }); })); }
 
   function visitHtml(s) {
-    var vs = visitsOf(s.id).filter(function (v) { return v.result || (v.events && v.events.length); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var vs = visitsOf(s.id).filter(function (v) { return recorded(v) || v.planned; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     if (!vs.length) return '<div class="muted">아직 방문 기록이 없습니다.</div>';
     return vs.map(function (v) {
-      var r = resultOf(v.result || (v.events && v.events.length ? 'done' : ''));
+      var r = visitRes(v);
       var notes = (v.events || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; });
       return '<div class="visit"><time>' + esc(v.date.replace(/-/g, '.')) + (r ? ' <span class="vr" style="--c:' + r[2] + '">' + r[1] + '</span>' : '') + '</time>' +
         notes.map(function (e) { var er = resultOf(e.status); return '<div class="vn">' + (!e.noTime && e.at ? '<small>' + esc(fmtTime(e.at).split(' ')[1]) + '</small> ' : '') + (er && notes.length > 1 ? '<em>' + er[1] + '</em> ' : '') + esc(e.note || '(메모 없음)') + '</div>'; }).join('') + '</div>';
@@ -1712,9 +1717,9 @@
       });
     });
   }
-  function openVisitForm(s, done) {
+  function openVisitForm(s, done, day) {
     var body = openSheet('방문 기록(메모) · ' + dispName(s),
-      '<label class="fld">방문 날짜</label><input type="date" class="inp" id="visitDate" value="' + todayStr() + '" max="' + todayStr() + '">' +
+      '<label class="fld">방문 날짜</label><input type="date" class="inp" id="visitDate" value="' + (day || todayStr()) + '" max="' + todayStr() + '">' +
       '<label class="fld">결과</label><div class="vr-pick">' + VISIT_RESULTS.map(function (r, i) {
         return '<label class="vr-opt" style="--c:' + r[2] + '"><input type="radio" name="vres" value="' + r[0] + '"' + (i === 0 ? ' checked' : '') + '><span>' + r[1] + '</span></label>';
       }).join('') + '</div>' +
@@ -2432,7 +2437,7 @@
   }
   function exportBackup() {
     if (!window.OdigoStore || !OdigoStore.CRYPTO_OK) { toast('이 브라우저에서는 암호화 파일을 만들 수 없습니다'); return; }
-    var body = openSheet('💾 전체 백업 저장', '<p>조사구 <b>' + db.sites.length + '</b>곳 · 방문 기록 <b>' + db.visits.length + '</b>건 · 내 설정</p>' + pwBox('bkPw') +
+    var body = openSheet('💾 전체 백업 저장', '<p>조사구 <b>' + db.sites.length + '</b>곳 · 방문 <b>' + db.visits.length + '</b>건 · 내 설정</p><p class="muted">방문 ' + db.visits.length + '건 = 방문 기록 ' + db.visits.filter(recorded).length + '건 + 「오늘 방문」에 넣고 결과를 안 쓴 것 ' + db.visits.filter(function (v) { return !recorded(v); }).length + '건</p>' + pwBox('bkPw') +
       '<p class="muted">이 암호를 잊으면 백업 파일을 열 수 없습니다. 어디고는 암호를 저장하지 않습니다.</p>' +
       '<div class="row"><button class="btn cancel" id="bkNo">취소</button><button class="btn primary" id="bkGo" style="flex:1">암호화해서 저장</button></div>');
     body.querySelector('#bkNo').addEventListener('click', function () { if (navStack.length) sheetBack(); else closeSheet(); });
@@ -2479,12 +2484,18 @@
       return Object.keys(f).length ? f : null;
     }
     inc.sites.forEach(function (s) { if (!s || !s.id || !isFinite(s.lat)) return; var h = have[s.id]; if (!h) add++; else if ((s.updatedAt || '') > (h.updatedAt || '')) newer++; else { same++; if (blanks(h, s)) fill++; } });
-    var vh = {}; db.visits.forEach(function (v) { vh[v.id] = 1; });
-    var vadd = inc.visits.filter(function (v) { return v && v.id && !vh[v.id]; }).length;
+    var vh = {}; db.visits.forEach(function (v) { vh[v.id] = v; });
+    /* v9.3 같은 방문은 더 최신이면 바꿈. 같은 날 같은 조사구에 이미 방문이 있으면 결과 없는 것은 더하지 않음 */
+    function vKind(v) {
+      if (!v || !v.id) return '';
+      var h = vh[v.id]; if (h) return (v.updatedAt || '') > (h.updatedAt || '') ? 'new' : '';
+      return !recorded(v) && visitOn(v.siteId, v.date) ? '' : 'add';
+    }
+    var vadd = inc.visits.filter(function (v) { return vKind(v) === 'add'; }).length, vnew = inc.visits.filter(function (v) { return vKind(v) === 'new'; }).length;
     var sc = scope && scope.title ? '<p class="x-sum"><b>' + esc(scope.title) + '</b>' + (scope.from ? ' · 보낸 사람 ' + esc(scope.from) : '') + ' · 조사구 ' + (scope.sites || 0) + '곳</p>' : (scope && scope.division === 'all' ? '<p class="x-sum">전체 백업 파일</p>' : '');
     var svN = (inc.surveys || []).length;
     var body = openSheet('불러올 내용 확인', sc + (svN ? '<p class="muted" id="mgSv">조사표 ' + svN + '건 확인 중…</p>' : '') +
-      '<table class="kv"><tr><th>새 조사구</th><td>' + add + '곳</td></tr><tr><th>더 최신으로 바뀜</th><td>' + newer + '곳</td></tr><tr><th>이미 있음(그대로)</th><td>' + same + '곳' + (fill ? ' <small>(그중 ' + fill + '곳은 빈 연락처·층·조사구를 채움)</small>' : '') + '</td></tr><tr><th>새 방문 기록</th><td>' + vadd + '건</td></tr></table>' +
+      '<table class="kv"><tr><th>새 조사구</th><td>' + add + '곳</td></tr><tr><th>더 최신으로 바뀜</th><td>' + newer + '곳</td></tr><tr><th>이미 있음(그대로)</th><td>' + same + '곳' + (fill ? ' <small>(그중 ' + fill + '곳은 빈 연락처·층·조사구를 채움)</small>' : '') + '</td></tr><tr><th>새 방문</th><td>' + vadd + '건' + (vnew ? ' <small>(더 최신으로 바뀜 ' + vnew + '건)</small>' : '') + '</td></tr></table>' +
       '<div class="row"><button class="btn primary" id="mgGo" style="flex:1">합치기</button><button class="btn cancel" id="mgNo">취소</button></div>');
     body.querySelector('#mgNo').addEventListener('click', function () { closeSheet(); toast('취소했습니다. 기존 자료는 그대로입니다.'); });
     if (svN && OdigoStore.surveyImport) OdigoStore.surveyImport(inc.surveys, true).then(function (r) {
@@ -2510,7 +2521,7 @@
           db.sites[db.sites.indexOf(h)] = s;
         } else { var f = blanks(h, s); if (f) { Object.assign(h, f); h.updatedAt = nowIso(); } }
       });
-      inc.visits.forEach(function (v) { if (v && v.id && !vh[v.id]) db.visits.push(v); });
+      inc.visits.forEach(function (v) { var k = vKind(v); if (k === 'add') db.visits.push(v); else if (k === 'new') db.visits[db.visits.indexOf(vh[v.id])] = v; });
       if (!db.profile && inc.profile) db.profile = inc.profile;
       persist(); closeSheet(); toast('불러왔습니다 · 새 조사구 ' + add + '곳');
       if (svN && OdigoStore.surveyImport) OdigoStore.surveyImport(inc.surveys, false).then(function (r) { toast('조사표 새로 ' + r.add + '건' + (r.conflict ? ' · 내용이 다른 ' + r.conflict + '건은 기존 그대로' : '')); }, function () {});

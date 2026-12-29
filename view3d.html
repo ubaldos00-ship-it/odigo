@@ -55,7 +55,12 @@
     });
     cv.addEventListener('pointercancel', function () { d = null; });
   }
-  var spotE = null;
+  var spotE = null, pivot = null;
+  /* 사용자가 3D를 돌리면 보는 방향(북쪽 0도, 시계 방향)을 어디고에 알림. 어디고가 돌린 것은 알리지 않음 */
+  var headed = null;
+  function head() { return C.Math.toDegrees(V.camera.heading); }
+  function hgap(a, b) { return Math.abs(((a - b + 540) % 360) - 180); }
+  function watch() { V.scene.postRender.addEventListener(function () { var h = head(); if (headed == null) headed = h; if (hgap(h, headed) < 1) return; headed = h; if (touched) send('cam', { head: h }); }); }
   function hookTiles() {
     var t = layer && layer._tileset;
     if (t && !t.__od) { t.__od = 1; if (t.tileFailed) t.tileFailed.addEventListener(function () { tileErr++; }); }
@@ -100,7 +105,7 @@
         V.scene.renderError.addEventListener(function () { send('fail', { why: 'lost' }); });
         V.scene.canvas.addEventListener('webglcontextlost', function () { send('fail', { why: 'lost' }); });
         ['pointerdown', 'wheel', 'touchstart'].forEach(function (k) { V.scene.canvas.addEventListener(k, function () { touched = true; }, { passive: true }); });
-        taps(V.scene.canvas);
+        taps(V.scene.canvas); watch();
         ready = true; send('ready'); setInterval(info, 1000);
       } catch (e) { send('fail', { why: 'net' }); }
     }, 100);
@@ -112,6 +117,17 @@
   window.OD3 = {
     top: function () { if (!ready) return top; top = !top; touched = true; look(); return top; },
     home: function () { if (!ready) return; top = false; touched = true; look(); },
+    head: function () { return ready ? head() : null; },
+    /* 촬영 지점을 가운데 두고 거리뷰와 같은 방향을 봄. 기울기와 거리는 그대로 */
+    turn: function (d, la, ln) {
+      if (!ready) return;
+      var g = V.scene.globe.getHeight(C.Cartographic.fromDegrees(ln, la)), c = C.Cartesian3.fromDegrees(ln, la, isFinite(g) ? g : 60);
+      var far = Math.max(60, Math.min(3000, C.Cartesian3.distance(V.camera.positionWC, c)));
+      if (!pivot || pivot.la !== la || pivot.ln !== ln) pivot = { la: la, ln: ln, far: Math.min(far, RANGE) }; else if (touched) pivot.far = far;
+      touched = true; V.camera.cancelFlight();
+      V.camera.lookAt(c, new C.HeadingPitchRange(C.Math.toRadians(d), Math.max(C.Math.toRadians(-89.5), Math.min(C.Math.toRadians(-10), V.camera.pitch)), pivot.far));
+      V.camera.lookAtTransform(C.Matrix4.IDENTITY); headed = head(); V.scene.requestRender();
+    },
     /* 거리뷰 촬영 지점을 파란 점으로 표시 */
     spot: function (la, ln) {
       if (!ready) return;

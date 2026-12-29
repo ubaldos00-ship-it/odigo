@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 어디고 v9.2 현장 미리보기 — 카카오 로드뷰·네이버 거리뷰 (js/preview.js가 iframe으로 엶. 어디고 지도의 SDK와 섞이지 않게 따로 둠)
-     주소 뒤 #k 또는 n,찾을 위도,찾을 경도,핀 위도,핀 경도 -->
+     주소 뒤 #k 또는 n,찾을 위도,찾을 경도,핀 위도,핀 경도,처음 볼 방향(북쪽 0도, 비면 핀 쪽) -->
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
 <title>어디고 거리뷰</title>
 <style>html, body, #pano { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe6e3; }</style></head><body><div id="pano"></div>
@@ -16,9 +16,13 @@
     return Math.atan2(y, x) / r;   /* 북쪽 0, -180~180 */
   }
   function load(src, ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }
-  var at = null, aim = function () {}, first = true;
-  window.ODS = { aim: function () { if (at) aim(at); } };
-  function shown(p, more) { at = p; send('spot', Object.assign({ lat: p.lat, lng: p.lng }, more || {})); if (first) { first = false; aim(p); } }
+  var at = null, turn = function () {}, first = true, D0 = a[5] ? +a[5] : NaN, sent = null;
+  function n360(d) { return ((d % 360) + 360) % 360; }
+  function aim(p) { turn(n360(bear(p))); }
+  /* 보는 방향(북쪽 0도, 시계 방향 0~360)을 어디고에 알림 */
+  function pov(d) { d = n360(d); if (!isFinite(d) || (sent != null && Math.abs(n360(d - sent + 180) - 180) < 0.5)) return; sent = d; send('pov', { pan: d }); }
+  window.ODS = { aim: function () { if (at) aim(at); }, turn: function (d) { turn(n360(d)); } };
+  function shown(p, more) { at = p; send('spot', Object.assign({ lat: p.lat, lng: p.lng }, more || {})); if (first) { first = false; if (isFinite(D0)) turn(n360(D0)); else aim(p); } }
 
   function kakaoGo() {
     var M = kakao.maps, cl = new M.RoadviewClient(), R = [50, 150, 300], i = 0;
@@ -27,8 +31,9 @@
       cl.getNearestPanoId(new M.LatLng(Q.lat, Q.lng), R[i], function (id) {
         if (done) return; done = true; clearTimeout(to);
         if (id == null) { i++; if (i < R.length) next(); else send('fail', { why: 'none' }); return; }
-        var rv = new M.Roadview(el);
-        aim = function (p) { try { rv.setViewpoint({ pan: (bear(p) + 360) % 360, tilt: 0, zoom: 0 }); } catch (e) {} };
+        var rv = new M.Roadview(el), first0 = true;
+        turn = function (d) { try { var v = first0 ? null : rv.getViewpoint(); first0 = false; rv.setViewpoint({ pan: d, tilt: v ? v.tilt : 0, zoom: v ? v.zoom : 0 }); pov(d); } catch (e) {} };
+        M.event.addListener(rv, 'viewpoint_changed', function () { try { if (!first) pov(rv.getViewpoint().pan); } catch (e) {} });
         function pos() { try { var c = rv.getPosition(); if (c) shown({ lat: c.getLat(), lng: c.getLng() }); } catch (e) {} }
         M.event.addListener(rv, 'init', function () { try { new M.Marker({ position: new M.LatLng(PIN.lat, PIN.lng), map: rv }); } catch (e) {} pos(); });
         M.event.addListener(rv, 'position_changed', pos);
@@ -41,7 +46,8 @@
     var N = naver.maps, dead = false;
     function size() { return new N.Size(innerWidth, innerHeight); }   /* 네이버가 #pano 크기를 px로 굳히므로 창 크기를 씀 */
     var pn = new N.Panorama(el, { position: new N.LatLng(Q.lat, Q.lng), size: size(), pov: { pan: 0, tilt: 0, fov: 100 }, zoomControl: false, flightSpot: false, logoControl: true });
-    aim = function (p) { try { pn.setPov({ pan: bear(p), tilt: 0, fov: 100 }); } catch (e) {} };
+    turn = function (d) { try { var v = pn.getPov() || {}; pn.setPov({ pan: d > 180 ? d - 360 : d, tilt: v.tilt || 0, fov: v.fov || 100 }); pov(d); } catch (e) {} };
+    N.Event.addListener(pn, 'pov_changed', function () { try { if (!first) pov(pn.getPov().pan); } catch (e) {} });
     var got = false, to = setTimeout(function () { if (!got && !dead) { dead = true; send('fail', { why: 'net' }); } }, 12000);
     N.Event.addListener(pn, 'pano_status', function (s) { if (s === 'ERROR' && !got && !dead) { dead = true; clearTimeout(to); send('fail', { why: 'none' }); } });
     N.Event.addListener(pn, 'pano_changed', function () {
