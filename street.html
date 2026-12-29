@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- 어디고 v9.2 현장 미리보기 — 카카오 로드뷰·네이버 거리뷰 (js/preview.js가 iframe으로 엶. 어디고 지도의 SDK와 섞이지 않게 따로 둠)
+     주소 뒤 #k 또는 n,찾을 위도,찾을 경도,핀 위도,핀 경도 -->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
+<title>어디고 거리뷰</title>
+<style>html, body, #pano { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe6e3; }</style></head><body><div id="pano"></div>
+<script>
+(function () {
+  'use strict';
+  var P = null; try { P = parent !== window && parent.OdigoPreview ? parent.OdigoPreview : null; } catch (e) {}
+  if (!P) { document.body.textContent = '어디고에서 열어 주세요.'; return; }
+  var a = location.hash.slice(1).split(','), K = a[0] === 'n' ? 'n' : 'k', Q = { lat: +a[1], lng: +a[2] }, PIN = { lat: +a[3], lng: +a[4] }, el = document.getElementById('pano');
+  function send(t, o) { try { parent.postMessage(Object.assign({ odigoPv: 1, kind: K, t: t }, o || {}), location.origin); } catch (e) {} }
+  function bear(p) {
+    var r = Math.PI / 180, y = Math.sin((PIN.lng - p.lng) * r) * Math.cos(PIN.lat * r), x = Math.cos(p.lat * r) * Math.sin(PIN.lat * r) - Math.sin(p.lat * r) * Math.cos(PIN.lat * r) * Math.cos((PIN.lng - p.lng) * r);
+    return Math.atan2(y, x) / r;   /* 북쪽 0, -180~180 */
+  }
+  function load(src, ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }
+  var at = null, aim = function () {}, first = true;
+  window.ODS = { aim: function () { if (at) aim(at); } };
+  function shown(p, more) { at = p; send('spot', Object.assign({ lat: p.lat, lng: p.lng }, more || {})); if (first) { first = false; aim(p); } }
+
+  function kakaoGo() {
+    var M = kakao.maps, cl = new M.RoadviewClient(), R = [50, 150, 300], i = 0;
+    (function next() {
+      var done = false, to = setTimeout(function () { if (!done) { done = true; send('fail', { why: 'net' }); } }, 9000);
+      cl.getNearestPanoId(new M.LatLng(Q.lat, Q.lng), R[i], function (id) {
+        if (done) return; done = true; clearTimeout(to);
+        if (id == null) { i++; if (i < R.length) next(); else send('fail', { why: 'none' }); return; }
+        var rv = new M.Roadview(el);
+        aim = function (p) { try { rv.setViewpoint({ pan: (bear(p) + 360) % 360, tilt: 0, zoom: 0 }); } catch (e) {} };
+        function pos() { try { var c = rv.getPosition(); if (c) shown({ lat: c.getLat(), lng: c.getLng() }); } catch (e) {} }
+        M.event.addListener(rv, 'init', function () { try { new M.Marker({ position: new M.LatLng(PIN.lat, PIN.lng), map: rv }); } catch (e) {} pos(); });
+        M.event.addListener(rv, 'position_changed', pos);
+        rv.setPanoId(id, new M.LatLng(Q.lat, Q.lng));
+        addEventListener('resize', function () { try { rv.relayout(); } catch (e) {} });
+      });
+    })();
+  }
+  function naverGo() {
+    var N = naver.maps, dead = false;
+    function size() { return new N.Size(innerWidth, innerHeight); }   /* 네이버가 #pano 크기를 px로 굳히므로 창 크기를 씀 */
+    var pn = new N.Panorama(el, { position: new N.LatLng(Q.lat, Q.lng), size: size(), pov: { pan: 0, tilt: 0, fov: 100 }, zoomControl: false, flightSpot: false, logoControl: true });
+    aim = function (p) { try { pn.setPov({ pan: bear(p), tilt: 0, fov: 100 }); } catch (e) {} };
+    var got = false, to = setTimeout(function () { if (!got && !dead) { dead = true; send('fail', { why: 'net' }); } }, 12000);
+    N.Event.addListener(pn, 'pano_status', function (s) { if (s === 'ERROR' && !got && !dead) { dead = true; clearTimeout(to); send('fail', { why: 'none' }); } });
+    N.Event.addListener(pn, 'pano_changed', function () {
+      var l = pn.getLocation(); if (!l || !l.coord || dead) return;
+      if (!got) { got = true; clearTimeout(to); try { new N.Marker({ position: new N.LatLng(PIN.lat, PIN.lng), map: pn }); } catch (e) {} }
+      shown({ lat: l.coord.lat(), lng: l.coord.lng() }, { date: String(l.photodate || ''), road: String(l.title || '') });
+    });
+    addEventListener('resize', function () { try { pn.setSize(size()); } catch (e) {} });
+  }
+  if (K === 'k') load('https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=' + encodeURIComponent(P.key('kakao')), function () {
+    if (!window.kakao || !kakao.maps || !kakao.maps.load) { send('fail', { why: 'auth' }); return; }
+    kakao.maps.load(kakaoGo);
+  }, function () { send('fail', { why: navigator.onLine === false ? 'net' : 'auth' }); });
+  else {
+    window.navermap_authFailure = function () { send('fail', { why: 'auth' }); };
+    load('https://oapi.map.naver.com/openapi/v3/maps.js?submodules=panorama&ncpKeyId=' + encodeURIComponent(P.key('naver')), function () {
+      if (!window.naver || !naver.maps) { send('fail', { why: 'auth' }); return; }
+      if (naver.maps.Panorama) naverGo(); else naver.maps.onJSContentLoaded = naverGo;
+    }, function () { send('fail', { why: 'net' }); });
+  }
+})();
+</script></body></html>

@@ -107,7 +107,7 @@
   /* 연습 중에는 밖으로 나가는 버튼을 막음 */
   document.addEventListener('click', function (ev) {
     if (!on || !ev.target.closest) return;
-    var b = ev.target.closest('[data-a="kakao"],[data-a="sms"],.sf-links a,.maplibregl-popup .pop-apps button:not([data-info]):not([data-wx])') || (inSheet('#navOdigo') && ev.target.closest('#sheetBody [data-i]'));
+    var b = ev.target.closest('[data-a="kakao"],[data-a="sms"],.sf-links a,.maplibregl-popup .pop-apps button:not([data-info]):not([data-wx]):not([data-rv])') || (inSheet('#navOdigo') && ev.target.closest('#sheetBody [data-i]'));
     if (b) { ev.preventDefault(); ev.stopImmediatePropagation(); A().toast('연습 중이라 열지 않습니다'); return; }
     if (ev.target.closest('#fSave')) { fillDemo(); var a = q('#fAddr'); if (a && !a.value.trim()) a.value = DEMO_ADDR; }
   }, true);

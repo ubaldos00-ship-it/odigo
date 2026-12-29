@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v9.1';
+  var APP_VERSION = 'v9.2';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -323,7 +323,7 @@
     /* 레벨 표시 옆에 KAKAO·NAVER (같은 크기) */
     Lv.prototype.onAdd = function (m) {
       this._el = document.createElement('div'); this._el.className = 'maplibregl-ctrl lv-row';
-      this._el.innerHTML = '<span class="zoom-level"></span><button type="button" data-quick="kakao" class="qm-kakao">KAKAO</button><button type="button" data-quick="naver" class="qm-naver">NAVER</button>';
+      this._el.innerHTML = '<span class="zoom-level"></span><button type="button" data-quick="kakao" class="qm-kakao">KAKAO</button><button type="button" data-quick="naver" class="qm-naver">NAVER</button><button type="button" data-pv3d class="qm-3d">3D</button>';
       var el = this._el.querySelector('.zoom-level'); function up() { el.textContent = '레벨 ' + m.getZoom().toFixed(1); } m.on('zoom', up); up(); return this._el;
     };
     Lv.prototype.onRemove = function () { this._el.remove(); };
@@ -1595,6 +1595,7 @@
         '<button class="btn" data-act="today">' + (ord ? '오늘 방문 빼기' : '＋ 오늘 방문에 추가') + '</button>' +
         '<button class="btn" data-act="visit">✔ 방문 기록(메모)</button>' +
       '</div>' +
+      '<div class="pv-row"><b>🔭 현장 미리보기</b><div><button type="button" data-pv="3d">🏔 3D 지도</button><button type="button" data-pv="k">카카오 로드뷰</button><button type="button" data-pv="n">네이버 거리뷰</button></div></div>' +   /* v9.2 */
       '<div id="svCard"></div>' +
       '<div id="phCard"></div>' +   /* v7.2 이 조사구 사진 */
       (s.division === 'agri' && (s.type === 'livecost' || s.type === 'livestock') ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/dudang/" target="_blank" rel="noopener">🐄 두당 열기 (새 창)</a></div>' : '') +
@@ -1613,6 +1614,7 @@
     curView = s.id;
     if (keepTop) $('sheetBody').scrollTop = keepTop;
     function on(act, fn) { var b = body.querySelector('[data-act="' + act + '"]'); if (b) b.addEventListener('click', fn); }
+    body.querySelectorAll('[data-pv]').forEach(function (b) { b.addEventListener('click', function () { if (window.OdigoPreview) OdigoPreview.open({ name: dispName(s), lat: s.lat, lng: s.lng }, b.getAttribute('data-pv')); else toast('현장 미리보기를 불러오지 못했습니다'); }); });
     on('nav', function () { openNav(nameOf(s) === '없음' ? dispName(s) : s.name, s.lat, s.lng); });
     on('today', function () { setToday(s.id, !ord); openSite(s.id, { refresh: true }); });
     on('visit', function () { openVisitForm(s); });
@@ -2126,7 +2128,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = '<div class="pop-h"><b>' + esc(r.name) + '</b> <span class="cpw">' + copyBtn(r.addr) + '</span></div>' +
       '<div class="pop-addr">' + esc(r.jibun && r.jibun !== r.addr ? '지번 ' + r.jibun : (r.addr ? '' : r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + ' · 주소 확인 중…')) + '</div>' +
-      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button><button type="button" class="ma-i" data-wx>🌤 날씨</button></div>' +
+      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button><button type="button" class="ma-i" data-wx>🌤 날씨</button><button type="button" class="ma-i" data-rv>👀 거리뷰</button></div>' +
       '<div class="pop-2"><button class="btn primary" data-s>조사구 등록</button><button class="btn" data-nav>🚗 길찾기</button></div>' +
       '<button class="btn sf-go full" data-sf style="margin-top:6px">🚨 이 위치 보내기</button>';
     var pop = new maplibregl.Popup({ offset: 40, closeButton: true, closeOnClick: false, maxWidth: '280px' })
@@ -2141,6 +2143,8 @@
     wrap.querySelector('[data-info]').addEventListener('click', function () {
       if (window.OdigoPlaceInfo) OdigoPlaceInfo.open({ name: r.kind === '장소' ? r.name : '', lat: r.lat, lng: r.lng }); else toast('위치정보 기능을 불러오지 못했습니다');
     });   /* v4.5 어디고 지도·네이버·카카오·T맵 */
+    /* v9.2 브이월드 지도에서 길게 누른 곳의 거리뷰 바로 열기 */
+    wrap.querySelector('[data-rv]').addEventListener('click', function () { if (window.OdigoPreview) OdigoPreview.openStreet({ name: r.name, lat: r.lat, lng: r.lng }); });
     wrap.querySelector('[data-wx]').addEventListener('click', function () { if (window.OdigoWeather) OdigoWeather.openAt(r.lat, r.lng, r.kind === '장소' ? r.name : (r.addr || '고른 위치')); });
     wrap.querySelector('[data-sf]').addEventListener('click', function () {
       if (!db.profile) { openProfile(true); return; }
@@ -2565,7 +2569,8 @@
   }
 
   /* 주변정보·레이어·안전 연락 모듈이 쓰는 공용 기능 */
-  window.OdigoApp = { recentDest: { list: function () { return rcView('d'); }, add: addDest, del: function (k) { rcDel('d', k); } },   /* v8.8 길찾기 최근 목적지 */
+  window.OdigoApp = { sdkKey: function (k) { return k === 'kakao' ? KAKAO_JS_KEY : VWORLD_API_KEY; },   /* v9.2 현장 미리보기 화면이 씀 (공개 키, 도메인 제한) */
+    recentDest: { list: function () { return rcView('d'); }, add: addDest, del: function (k) { rcDel('d', k); } },   /* v8.8 길찾기 최근 목적지 */
     search: function (q) { return searchPlaces(q); }, showPlace: function (r) { closeSheet(); showCandidate(r); },   /* v6.8 위치정보 공공기관 → 지도 핀·길찾기 */ map: map, stopLocate: function () { if (locMode !== 'off' || meMarker) stopAll(); }, openNav: openNav, openSheet: openSheet, closeSheet: closeSheet, toast: toast, regionOf: regionOf,
     ensureKakao: ensureKakao, reverseGeocode: reverseGeocode, addrDetail: addrDetail, showSharedPin: showSharedPin,
     setPinLabels: setPinLabels, mapAppBtns: mapAppBtns, copyBtn: copyBtn, pwBox: pwBox, pwGet: pwGet, dispName: dispName, openAppOrWeb: openAppOrWeb, pinVars: pinVars, openPinSettings: function () { if (db.profile) openPinSettings(); else openProfile(true); },

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- 어디고 v9.2 현장 미리보기 — 브이월드 WebGL 3D 지도 API 3.0 (js/preview.js가 iframe으로 엶. 닫으면 iframe째 없애 메모리를 돌려줌)
+     주소 뒤 #위도,경도,거리(m),핀이면 1  — 조사구 이름은 주소에 넣지 않음 -->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
+<title>어디고 3D</title>
+<style>html, body, #vmap { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe6e3; }</style>
+<script>
+  var P = null; try { P = parent !== window && parent.OdigoPreview ? parent.OdigoPreview : null; } catch (e) {}
+  function send(t, o) { try { parent.postMessage(Object.assign({ odigoPv: 1, kind: '3d', t: t }, o || {}), location.origin); } catch (e) {} }
+  var GL = false; try { var gc = document.createElement('canvas'), g0 = gc.getContext('webgl2') || gc.getContext('webgl'); GL = !!g0; var lx = g0 && g0.getExtension('WEBGL_lose_context'); if (lx) lx.loseContext(); } catch (e) {}
+  if (P && GL) document.write('<script src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=' + encodeURIComponent(P.key('vworld')) + '"><\/script>');
+</script></head><body><div id="vmap"></div>
+<script>
+(function () {
+  'use strict';
+  if (!P) { document.body.textContent = '어디고에서 열어 주세요.'; return; }
+  if (!GL) { send('fail', { why: 'nogl' }); return; }
+  if (window.vworldIsValid && String(window.vworldIsValid) !== 'true') { send('fail', { why: 'auth' }); return; }
+  if (!window.vw || !vw.Map) { send('fail', { why: 'net' }); return; }
+  var h = location.hash.slice(1).split(',').map(Number), LAT = h[0], LNG = h[1], RANGE = h[2] || 450, ISPIN = !!h[3];
+  var V, C, layer, touched = false, top = false, bldOn = true, tileErr = 0, ready = false, lastInfo = '';
+  /* 건물 자료 폴더 이름(base64): LoD4 = TG9ENA, LoD3 = TG9EMw → 세부 건물 */
+  var FINE = /\/(TG9ENA|TG9EMw)\//, NEAR = 300;
+
+  function ground() { var x = V.scene.globe.getHeight(C.Cartographic.fromDegrees(LNG, LAT)); return isFinite(x) ? x : null; }
+  function look(r) {
+    var g = ground();
+    V.camera.cancelFlight();   /* 브이월드가 시작할 때 거는 날아가기를 멈춤 */
+    V.camera.lookAt(C.Cartesian3.fromDegrees(LNG, LAT, g == null ? 60 : g), new C.HeadingPitchRange(top ? 0 : V.camera.heading || 0, C.Math.toRadians(top ? -89.5 : -35), r || RANGE));
+    V.camera.lookAtTransform(C.Matrix4.IDENTITY); V.scene.requestRender();
+  }
+  function showBuild(on) {
+    bldOn = on;
+    ['facility_build', 'facility_build_all'].forEach(function (k) { var e = map.getLayerElement(k); if (e) { if (on && e === layer) e.show(); else e.hide(); } });
+    if (on) hookTiles();
+    if (V) V.scene.requestRender();
+  }
+  /* 화면에서 누른 곳의 좌표. 건물을 누르면 그 건물 자리, 아니면 땅 */
+  function at(x, y) {
+    var p = new C.Cartesian2(x, y), r = null;
+    try { if (V.scene.pickPositionSupported) { V.scene.render(); r = V.scene.pickPosition(p); } } catch (e) { r = null; }
+    if (!C.defined(r) || !isFinite(r.x)) r = V.scene.globe.pick(V.camera.getPickRay(p), V.scene);
+    if (!C.defined(r)) return null;
+    var g = C.Cartographic.fromCartesian(r); return { lat: C.Math.toDegrees(g.latitude), lng: C.Math.toDegrees(g.longitude) };
+  }
+  /* 끌지 않고 짧게 한 번 누르면 그 자리 거리뷰 */
+  function taps(cv) {
+    var d = null, many = false;
+    cv.addEventListener('pointerdown', function (e) { if (d && d.id !== e.pointerId) many = true; else { d = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; many = false; } });
+    cv.addEventListener('pointerup', function (e) {
+      var s = d; if (!s || s.id !== e.pointerId) return; d = null;
+      if (many || e.button || Date.now() - s.t > 600 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) return;
+      var r = cv.getBoundingClientRect(), p = at(e.clientX - r.left, e.clientY - r.top);
+      if (p) send('tap', p);
+    });
+    cv.addEventListener('pointercancel', function () { d = null; });
+  }
+  var spotE = null;
+  function hookTiles() {
+    var t = layer && layer._tileset;
+    if (t && !t.__od) { t.__od = 1; if (t.tileFailed) t.tileFailed.addEventListener(function () { tileErr++; }); }
+  }
+  /* 핀 300m 안의 건물이 세부 모형인지, 기본 모형인지, 없는지 */
+  function info() {
+    if (!ready) return;
+    hookTiles();
+    var s = 'off';
+    if (bldOn) {
+      var t = layer && layer._tileset, sel = t && t._selectedTiles;
+      if (!t || !sel) s = 'wait';
+      else {
+        var c = C.Cartesian3.fromDegrees(LNG, LAT, ground() || 0), n = 0, fine = 0;
+        sel.forEach(function (x) {
+          var b = x.boundingSphere, k = x.content; if (!b || !k || C.Cartesian3.distance(b.center, c) - Math.min(b.radius, 150) > NEAR) return;
+          var f = k.featuresLength || 0; n += f; if (f && FINE.test(String(k.url || ''))) fine += f;
+        });
+        /* 하나라도 보이면 바로 알리고, 없다는 말은 다 받은 뒤에만 함 */
+        s = fine ? 'fine' : n ? 'base' : !t.tilesLoaded ? 'wait' : tileErr ? 'err' : 'none';
+      }
+    }
+    if (s !== lastInfo) { lastInfo = s; send('build', { s: s }); }
+  }
+
+  vw.ws3dInitCallBack = function () {
+    setTimeout(function () {
+      try {
+        V = ws3d.viewer; C = window.Cesium;
+        layer = map.getLayerElement('facility_build_all') || map.getLayerElement('facility_build');
+        showBuild(true);
+        if (ISPIN) V.entities.add({ position: C.Cartesian3.fromDegrees(LNG, LAT),
+          point: { pixelSize: 16, color: C.Color.fromCssColorString('#f07a22'), outlineColor: C.Color.WHITE, outlineWidth: 3, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+          label: { text: String(P.name() || '조사 핀').slice(0, 24), font: 'bold 15px sans-serif', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -26), heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+        look();
+        /* 땅 높이를 받은 뒤 한 번 더 맞춤 (사용자가 움직였으면 그대로 둠) */
+        var g0 = ground(), n = 0, iv = setInterval(function () {
+          n++; var g = ground();
+          if (touched || n > 20) { clearInterval(iv); return; }
+          if (g != null && (g0 == null || Math.abs(g - g0) > 3)) { g0 = g; look(); }
+        }, 700);
+        V.scene.renderError.addEventListener(function () { send('fail', { why: 'lost' }); });
+        V.scene.canvas.addEventListener('webglcontextlost', function () { send('fail', { why: 'lost' }); });
+        ['pointerdown', 'wheel', 'touchstart'].forEach(function (k) { V.scene.canvas.addEventListener(k, function () { touched = true; }, { passive: true }); });
+        taps(V.scene.canvas);
+        ready = true; send('ready'); setInterval(info, 1000);
+      } catch (e) { send('fail', { why: 'net' }); }
+    }, 100);
+  };
+  var map = window.map = new vw.Map();
+  map.setOption({ mapId: 'vmap', initPosition: new vw.CameraPosition(new vw.CoordZ(LNG, LAT, Math.max(300, RANGE)), new vw.Direction(0, -89, 0)), logo: true, navigation: false });
+  try { map.start(); } catch (e) { send('fail', { why: 'net' }); }
+
+  window.OD3 = {
+    top: function () { if (!ready) return top; top = !top; touched = true; look(); return top; },
+    home: function () { if (!ready) return; top = false; touched = true; look(); },
+    /* 거리뷰 촬영 지점을 파란 점으로 표시 */
+    spot: function (la, ln) {
+      if (!ready) return;
+      if (spotE) { V.entities.remove(spotE); spotE = null; }
+      if (la != null) spotE = V.entities.add({ position: C.Cartesian3.fromDegrees(ln, la),
+        point: { pixelSize: 14, color: C.Color.fromCssColorString('#1c7ed6'), outlineColor: C.Color.WHITE, outlineWidth: 3, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: { text: '촬영 지점', font: 'bold 13px sans-serif', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, 22), heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+      V.scene.requestRender();
+    },
+    build: function () { if (ready) { showBuild(!bldOn); info(); } return bldOn; }
+  };
+})();
+</script></body></html>

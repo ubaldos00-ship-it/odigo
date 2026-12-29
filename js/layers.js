@@ -454,7 +454,7 @@
     $('lpBody').innerHTML =
       '<div class="ly-sec">지도 종류</div>' +
       '<div class="ly-base"><button data-base="Base" class="' + (st.base === 'Base' ? 'on' : '') + '">일반지도</button><button data-base="Sat" class="' + (st.base === 'Sat' ? 'on' : '') + '">항공영상</button></div>' +
-      '<div class="ly-base alt"><button data-alt="kakao" class="kakao">카카오 지도</button><button data-alt="naver" class="naver">네이버 지도</button></div>' +
+      '<div class="ly-base alt"><button data-alt="kakao" class="kakao">카카오 지도</button><button data-alt="naver" class="naver">네이버 지도</button><button data-pv3d class="v3d">브이월드 3D</button></div>' +
       '<p class="ly-note">카카오·네이버 지도에서는 내 조사 장소·오늘 방문 번호·내 위치만 보입니다. 아래 브이월드 레이어와 주변정보는 보이지 않습니다.</p>' +
       '<div class="ly-sec">내 조사구 핀</div>' +
       '<div class="ly-item"><label class="ly-row"><span class="ly-sw" style="background:#13307a"></span><span class="ly-txt"><b>핀 제목</b><small>모든 확대 단계에서 핀 아래에 이름표 표시 (보일 항목은 업무별 핀 설정에서)</small></span>' +
@@ -735,7 +735,7 @@
     function go() { addLayers(); }
     if (m.isStyleLoaded()) go(); else m.once('load', go);
   }
-  window.OdigoLayers = { landData: landData, jigaHtml: jigaHtml, isLandInfo: function () { return on('landinfo'); }, closePanel: closePanel, base: function () { return st.base; },
+  window.OdigoLayers = { naverKey: function () { return NAVER_KEY_ID; }, landData: landData, jigaHtml: jigaHtml, isLandInfo: function () { return on('landinfo'); }, closePanel: closePanel, base: function () { return st.base; },
     openAlt: function (kind, opt) { if (panelOpen) closePanel(); openAlt(kind, opt); } };
   /* 검색창 아래 빠른 버튼 */
   document.querySelectorAll('[data-quick]').forEach(function (b) { b.addEventListener('click', function () { if (panelOpen) closePanel(); openAlt(b.getAttribute('data-quick'), { traffic: true }); }); });
