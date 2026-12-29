@@ -412,7 +412,8 @@
       var c = [[a.lng, a.lat], [b.lng, b.lat]];
       return Promise.resolve({ src: 'same', mode: mode, distance: 0, duration: 0, coords: c, steps: [{ text: '출발', voice: '출발', icon: '🚗', distance: 0, time: 0, loc: c[0] }, { text: '목적지 도착', voice: '목적지 도착', icon: '🏁', distance: 0, time: 0, loc: c[1] }] });
     }
-    var first = !noKakao && kakaoReady() ? kakao(a, b, mode).catch(function () { kakaoFailAt = Date.now(); return null; }) : Promise.resolve(null);
+    var KR = A().inKorea;   /* v9.6 해외 구간은 카카오를 부르지 않음 */
+    var first = !noKakao && kakaoReady() && KR(a.lat, a.lng) && KR(b.lat, b.lng) ? kakao(a, b, mode).catch(function () { kakaoFailAt = Date.now(); return null; }) : Promise.resolve(null);
     return first.then(function (r) { return r || valhalla(a, b, mode); }).catch(function () { return null; }).then(function (r) {
       return r || osrm(a, b, mode).catch(function () { return null; });
     });

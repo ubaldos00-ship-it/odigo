@@ -1125,3 +1125,13 @@ body.pv-open .toast { z-index: 60; }
 
 /* v9.4 아이폰에서 꾹 눌러도 파랗게 선택되지 않게 */
 .pv, .pv * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* v9.6 해외 지도 막대 */
+.os-bar { position: fixed; z-index: 14; left: 10px; top: calc(106px + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 4px; padding: 4px 5px 4px 9px; background: rgba(255,255,255,.95); border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.2); font-size: 13px; font-weight: 800; white-space: nowrap; }
+.os-bar[hidden] { display: none; }
+.os-bar button { min-height: 32px; border: 1px solid #ced4da; background: #fff; color: #343a40; border-radius: 8px; padding: 3px 9px; font-weight: 800; font-size: 13px; }
+.os-bar button.on { background: #1f3b33; border-color: #1f3b33; color: #fff; }
+body.nav-mode .os-bar { display: none; }
+body.abroad .qm-kakao, body.abroad .qm-naver, body.abroad .qm-3d { display: none; }
+.ma-g { border: 1px solid #1a73e8; color: #1a73e8; background: #fff; border-radius: 8px; padding: 4px 8px; font-weight: 800; font-size: 12.5px; }
+.ma-i[hidden] { display: none; }

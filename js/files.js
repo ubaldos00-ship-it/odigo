@@ -209,6 +209,7 @@
         ['· 위치를 찾지 못한 줄은 올리지 않고 줄 번호를 알려 줍니다(임의 위치에 찍지 않음).'],
         ['· 업무분야·조사유형·작물이 비어 있으면 올릴 때 화면에서 고른 값으로 넣습니다.'],
         ['· 층은 재배면적·생산량만 씁니다. 번호 칸에는 재배면적·생산량은 조사구, 가계는 가계조사구번호, 농가 조사는 농가번호, 경제활동은 경활가구번호, 사업체 조사는 사업체번호를 넣습니다.'],
+        ['· 해외 조사구는 위도·경도를 넣어야 합니다(해외 주소만으로는 찾지 못함).'],
         ['· 본지번 0359 / 부지번 0000 처럼 0이 붙어 있어도 됩니다(→ 359).'],
         ['· 텐아르 조사구 양식(번호·시도·시군구·읍면동·리·본지번·부지번·층·조사구·초입주소·위도·경도·비고·메모)도 그대로 올릴 수 있습니다.'], [''],
         ['업무분야', '조사유형 (쓸 수 있는 값)']].concat(T.DIVISIONS.map(function (d) { return [d.name, d.types.map(function (t) { return t.name; }).join(', ')]; }))
@@ -269,7 +270,7 @@
       var crop = cell(r, m, 'crop');
       if (tp.crops) { if (T.CROPS.indexOf(crop) < 0) crop = dv.id === def.div && tp.id === def.type ? def.crop : null; } else crop = null;
       var lat = parseFloat(cell(r, m, 'lat')), lng = parseFloat(cell(r, m, 'lng'));
-      var okLL = isFinite(lat) && isFinite(lng) && lat > 32 && lat < 39.5 && lng > 124 && lng < 132;
+      var okLL = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 85 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);   /* v9.6 해외 좌표도 받음 */
       var sido = cell(r, m, 'sido'), sgg = cell(r, m, 'sigungu'), emd = cell(r, m, 'emd'), ri = cell(r, m, 'ri');
       var bon = stripNum(cell(r, m, 'bon')), bu = stripNum(cell(r, m, 'bu'));
       var jibun = bon && bon !== '0' ? bon + (bu && bu !== '0' ? '-' + bu : '') : '';

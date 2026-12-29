@@ -167,7 +167,9 @@
       return kma(lat, lng).then(function (K) { if (!K) return null; var z = K.name.split(' '); return [z[0], z[1] || '', true]; });
     });
   }
-  function pwn(lat, lng) {   /* → { ok, now:[], pre:[], fc, reg, est, t6, t7 } */
+  function pwn(lat, lng) {
+    if (app0() && app0().inKorea && !app0().inKorea(lat, lng)) return Promise.resolve({ ok: false });   /* v9.6 특보는 우리나라만 */
+      /* → { ok, now:[], pre:[], fc, reg, est, t6, t7 } */
     return Promise.all([live('warn.json', 10), regionOf(lat, lng)]).then(function (x) {
       var w = x[0], g = x[1];
       if (!w || !(Date.now() - Date.parse(w.at) < 3 * 3600e3)) return { ok: false };

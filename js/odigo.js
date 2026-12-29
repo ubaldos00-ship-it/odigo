@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v9.5';
+  var APP_VERSION = 'v9.6';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -118,6 +118,7 @@
   /* 생산량: 읍면동 리 번지 (주소에서 시도·시군구를 뺀 나머지) */
   function addrTail(s) {
     var a = String(s.addr || '').trim(), e = emdOf(s);
+    if (!inKorea(s.lat, s.lng)) return a;   /* v9.6 */
     if (e && a.indexOf(e) >= 0) return a.slice(a.indexOf(e));
     return a.replace(/^(\S+\s+){1,2}/, '');
   }
@@ -294,6 +295,93 @@
   var base = lyrSet ? lyrSet.base : loadJSON(BASE_KEY, 'Sat');
   var hybridOn = lyrSet ? !!(lyrSet.ov && lyrSet.ov.hybrid) : base === 'Sat';
 
+  var OSM_ATT = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자';
+  /* ───────── v9.6 해외 ─────────
+     우리나라 밖이면 브이월드·카카오 자료가 없으므로 지도·주소·검색을 OpenStreetMap 계열로 바꿈.
+     우리나라 = 아래 다각형 안(대마도는 밖, 백령도·제주·독도는 안) */
+  var KR_POLY = [[124, 32], [127.6, 32], [128.9, 34.5], [129.6, 35.1], [132.3, 37], [132.3, 38.7], [128, 38.75], [126, 37.95], [124, 38.1]];
+  function inKorea(lat, lng) {
+    if (!isFinite(lat) || !isFinite(lng)) return true;
+    var r = false;
+    for (var i = 0, j = KR_POLY.length - 1; i < KR_POLY.length; j = i++) {
+      var a = KR_POLY[i], b = KR_POLY[j];
+      if ((a[1] > lat) !== (b[1] > lat) && lng < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0]) r = !r;
+    }
+    return r;
+  }
+  function wrapLng(x) { return ((x + 180) % 360 + 360) % 360 - 180; }
+  var OS_KEY = 'odigo_osBase', osOn = false, osAt = 0;
+  function centerAbroad() { var c = map.getCenter(); return !inKorea(c.lat, wrapLng(c.lng)); }
+  /* 화면 가운데가 해외이거나 아주 멀리 본 화면(브이월드 그림이 없는 단계)이면 해외 지도 */
+  function syncAbroad() {
+    var ab = centerAbroad(), on = ab || map.getZoom() < 5.5, sat = loadJSON(OS_KEY, 'map') === 'sat';
+    if (osOn !== on) { osAt = Date.now(); vwFail = []; }
+    osOn = on;
+    ['base', 'sat', 'hybrid'].forEach(function (id) { if (map.getLayer(id)) { if (on) map.setLayerZoomRange(id, 23, 24); else map.setLayerZoomRange(id, 0, 24); } });
+    [['os-map', on && !sat], ['os-sat', on && sat], ['os-lab', on && sat]].forEach(function (x) {
+      var v = x[1] ? 'visible' : 'none';
+      if (map.getLayer(x[0]) && map.getLayoutProperty(x[0], 'visibility') !== v) map.setLayoutProperty(x[0], 'visibility', v);
+    });
+    document.body.classList.toggle('abroad', ab);
+    var bar = $('osBar');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'osBar'; bar.className = 'os-bar';
+      bar.innerHTML = '<span>🌏 해외</span><button type="button" data-os="map">지도</button><button type="button" data-os="sat">위성</button><button type="button" data-os="g">구글 지도 ↗</button>';
+      document.body.appendChild(bar);
+      bar.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-os]'); if (!b) return;
+        var k = b.getAttribute('data-os');
+        if (k === 'g') { var c = map.getCenter(); openGoogle('at', c.lat, wrapLng(c.lng), map.getZoom()); return; }
+        saveJSON(OS_KEY, k); syncAbroad();
+        if (k === 'sat' && map.getZoom() > 15) toast('해외 위성은 10m급이라 가까이 보면 흐립니다 · 자세히는 「구글 지도」');
+      });
+    }
+    bar.hidden = !ab;
+    bar.querySelectorAll('[data-os]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-os') === (sat ? 'sat' : 'map')); });
+  }
+  /* 구글 지도는 키 없이 링크로만 엶 (좌표만 보냄) */
+  function openGoogle(kind, lat, lng, z) {
+    var p = (+lat).toFixed(6) + ',' + (+lng).toFixed(6), B = 'https://www.google.com/maps/';
+    var u = kind === 'pano' ? B + '@?api=1&map_action=pano&viewpoint=' + p : kind === 'dir' ? B + 'dir/?api=1&destination=' + p
+      : kind === 'at' ? B + '@?api=1&map_action=map&center=' + p + '&zoom=' + Math.round((z || 15) + 1) + '&basemap=satellite' : B + 'search/?api=1&query=' + p;
+    window.open(u, '_blank', 'noopener');
+  }
+  /* 주소·장소: Photon(OpenStreetMap 자료, 키 없음). 검색 글자와 좌표만 보냄 */
+  var PHOTON = 'https://photon.komoot.io/';
+  function photon(path) {
+    var ac = window.AbortController ? new AbortController() : null, t = ac && setTimeout(function () { ac.abort(); }, 8000);
+    return fetch(PHOTON + path + '&lang=en', ac ? { signal: ac.signal } : {}).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (d) { clearTimeout(t); return d && d.features || []; }, function () { clearTimeout(t); return null; });
+  }
+  function phAddr(p) {
+    var st = [p.housenumber, p.street].filter(Boolean).join(' '), out = [];
+    [st || (p.name || ''), p.locality, p.district, p.city, p.county, p.state, p.country].forEach(function (x) { if (x && out.indexOf(x) < 0) out.push(x); });
+    return out.join(', ');
+  }
+  function phRegion(p) {
+    var city = p.city || p.county || p.state || p.country || '';
+    return { basis: 'osm', sido: p.country || '', sigungu: city, emd: p.district || p.locality || (p.county !== city && p.county) || city, ri: '', status: 'ok', at: nowIso() };
+  }
+  function photonSearch(q) {
+    var c = map.getCenter(), near = centerAbroad() ? '&lat=' + c.lat.toFixed(3) + '&lon=' + wrapLng(c.lng).toFixed(3) : '';
+    return photon('api/?limit=15&q=' + encodeURIComponent(q) + near).then(function (fs) {
+      return fs && fs.filter(function (f) { return f.properties.countrycode !== 'KR'; }).map(function (f) {
+        var p = f.properties, g = f.geometry.coordinates;
+        return { kind: '해외', name: p.name || phAddr(p), addr: phAddr(p), lat: g[1], lng: g[0], region: phRegion(p) };
+      });
+    });
+  }
+  var phCache = {};
+  function photonAt(lat, lng) {
+    var k = (+lat).toFixed(5) + ',' + (+lng).toFixed(5);
+    if (phCache[k]) return phCache[k];
+    var r = photon('reverse?lat=' + (+lat).toFixed(6) + '&lon=' + (+lng).toFixed(6)).then(function (fs) {
+      if (!fs) delete phCache[k];
+      return fs && fs[0] ? fs[0].properties : null;
+    });
+    return (phCache[k] = r);
+  }
+
   var map = new maplibregl.Map({
     container: 'map',
     style: {
@@ -301,13 +389,20 @@
       sources: {
         base: { type: 'raster', tiles: [tileUrl('Base', 'png')], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.vworld.kr" target="_blank" rel="noopener">VWorld</a>' },
         sat: { type: 'raster', tiles: [tileUrl('Satellite', 'jpeg')], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.vworld.kr" target="_blank" rel="noopener">VWorld</a>' },
-        hybrid: { type: 'raster', tiles: [tileUrl('Hybrid', 'png')], tileSize: 256, maxzoom: 19 }
+        hybrid: { type: 'raster', tiles: [tileUrl('Hybrid', 'png')], tileSize: 256, maxzoom: 19 },
+        /* v9.6 해외 지도: 지도 = OpenStreetMap, 위성 = EOX Sentinel-2(2016, CC BY 4.0, 10m급) + 글자. 모두 키 없음 */
+        'os-map': { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: OSM_ATT },
+        'os-sat': { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 14, attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>' },
+        'os-lab': { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png'], tileSize: 256, maxzoom: 17, attribution: OSM_ATT }
       },
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#eef1ef' } },
         { id: 'base', type: 'raster', source: 'base', layout: { visibility: base === 'Base' ? 'visible' : 'none' } },
         { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: base === 'Sat' ? 'visible' : 'none' } },
-        { id: 'hybrid', type: 'raster', source: 'hybrid', layout: { visibility: hybridOn ? 'visible' : 'none' } }
+        { id: 'hybrid', type: 'raster', source: 'hybrid', layout: { visibility: hybridOn ? 'visible' : 'none' } },
+        { id: 'os-map', type: 'raster', source: 'os-map', layout: { visibility: 'none' } },
+        { id: 'os-sat', type: 'raster', source: 'os-sat', layout: { visibility: 'none' } },
+        { id: 'os-lab', type: 'raster', source: 'os-lab', layout: { visibility: 'none' } }
       ]
     },
     center: view ? [view.lng, view.lat] : [127.9, 36.2],
@@ -329,6 +424,7 @@
     Lv.prototype.onRemove = function () { this._el.remove(); };
     map.addControl(new Lv(), 'bottom-left');
   })();
+  map.on('moveend', syncAbroad); map.on('move', function () { if ((centerAbroad() || map.getZoom() < 5.5) !== osOn && map.isStyleLoaded()) syncAbroad(); }); map.on('load', syncAbroad);   /* v9.6 */
   map.on('moveend', function () { var c = map.getCenter(); saveJSON(VIEW_KEY, { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), z: +map.getZoom().toFixed(2) }); });
   var tileErrShown = false;
   /* v5.4 브이월드가 안 될 때(점검·장애): 바로 바꾸지 않고 팝업으로 물어본 뒤 카카오·네이버 지도로 전환
@@ -339,6 +435,7 @@
   map.on('data', function (e) { if (e && e.dataType === 'source' && e.tile && /^(base|sat|hybrid)$/.test(e.sourceId || '')) { vwOk.push(Date.now()); if (vwOk.length > 40) vwOk.shift(); } });
   map.on('error', function (e) {
     if (isVw(e)) {
+      if (osOn || centerAbroad() || map.getZoom() < 5.5 || Date.now() - osAt < 4000) return;   /* v9.6 해외·아주 먼 화면은 브이월드 자료가 없는 것이 정상 */
       var now = Date.now(); vwFail.push(now);
       vwFail = vwFail.filter(function (t) { return now - t < 30000; }); vwOk = vwOk.filter(function (t) { return now - t < 30000; });
       if (vwFail.length >= 4 && vwFail.length > vwOk.length && now - vwAskedAt > 1800000) { vwAskedAt = now; askVworldDown(); }
@@ -476,12 +573,14 @@
   /* 카카오맵·네이버지도 앱 바로가기 (모든 팝업 공용) */
   function mapAppBtns(name, lat, lng) {
     var a = ' data-n="' + esc(name || '위치') + '" data-lat="' + (+lat).toFixed(6) + '" data-lng="' + (+lng).toFixed(6) + '"';
+    if (!inKorea(+lat, +lng)) return '<span class="mapapps"><button type="button" class="ma-g" data-mapapp="g"' + a + '>G 구글 지도</button><button type="button" class="ma-g" data-mapapp="gp"' + a + '>👀 구글 거리뷰</button></span>';
     return '<span class="mapapps"><button type="button" class="ma-k" data-mapapp="k"' + a + '>K 카카오맵</button><button type="button" class="ma-n" data-mapapp="n"' + a + '>N 네이버지도</button></span>';
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-mapapp]'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
     var n = b.getAttribute('data-n'), la = b.getAttribute('data-lat'), lo = b.getAttribute('data-lng'), en = encodeURIComponent(String(n).replace(/[,\n]/g, ' '));
+    if (b.getAttribute('data-mapapp').charAt(0) === 'g') { openGoogle(b.getAttribute('data-mapapp') === 'gp' ? 'pano' : 'pin', la, lo); return; }
     if (b.getAttribute('data-mapapp') === 'k') openAppOrWeb('kakaomap://look?p=' + la + ',' + lo, 'https://map.kakao.com/link/map/' + en + ',' + la + ',' + lo);
     else openAppOrWeb('nmap://place?lat=' + la + '&lng=' + lo + '&name=' + en + '&appname=odigo', 'https://map.naver.com/?lng=' + lo + '&lat=' + la + '&title=' + en);
   }, true);
@@ -1312,9 +1411,9 @@
       '<div class="addr-row"><input class="inp" id="fAddr" value="' + esc(s.addr || o.addr || '') + '" placeholder="예: 대구 달성군 논공읍 북리 359"><button type="button" class="btn sm" id="fChk">주소 확인</button></div>' +
       '<div class="muted" id="fChkMsg">' + (noLL ? '주소를 넣고 「주소 확인」을 누르면 그 위치에 핀이 만들어집니다.' : '') + '</div>' +
       '<div class="f-grid three">' +
-        '<label><span>시도</span><input class="inp" id="fSido" value="' + esc(r0.sido || '') + '"></label>' +
-        '<label><span>시군구</span><input class="inp" id="fSgg" value="' + esc(r0.sigungu || '') + '"></label>' +
-        '<label><span>읍면동</span><input class="inp" id="fEmd" value="' + esc(r0.emd || '') + '"></label>' +
+        '<label><span id="fSidoT">시도</span><input class="inp" id="fSido" value="' + esc(r0.sido || '') + '"></label>' +
+        '<label><span id="fSggT">시군구</span><input class="inp" id="fSgg" value="' + esc(r0.sigungu || '') + '"></label>' +
+        '<label><span id="fEmdT">읍면동</span><input class="inp" id="fEmd" value="' + esc(r0.emd || '') + '"></label>' +
       '</div>' +
       '<label class="fld">연락처 (이름·휴대폰·사무실·집·직급·관계)</label><div id="fCts">' + cts.map(contactRowHtml).join('') + '</div>' +
       '<div class="row"><button type="button" class="btn sm" id="fCtAdd">＋ 연락처 추가</button></div>' +
@@ -1359,17 +1458,37 @@
     body.querySelector('#fCtAdd').addEventListener('click', function () { var w = document.createElement('div'); w.innerHTML = contactRowHtml({}, body.querySelectorAll('.ct-row').length); body.querySelector('#fCts').appendChild(w.firstChild); bindCt(); });
     /* 시도·시군구·읍면동이 비어 있으면 핀 위치로 채움 */
     var lat0 = s.lat || o.lat, lng0 = s.lng || o.lng;
+    /* v9.6 해외면 지역 칸이 나라·도시·구역, 주소도 해외 주소로 확인 */
+    var ab = isFinite(lat0) ? !inKorea(lat0, lng0) : centerAbroad();
+    function abVis(x) {
+      ab = x;
+      body.querySelector('#fSidoT').textContent = x ? '나라' : '시도'; body.querySelector('#fSggT').textContent = x ? '도시' : '시군구'; body.querySelector('#fEmdT').textContent = x ? '구역' : '읍면동';
+      body.querySelector('#fAddr').placeholder = x ? '예: 1-1 Marunouchi, Tokyo (영어·현지어)' : '예: 대구 달성군 논공읍 북리 359';
+    }
+    abVis(ab);
     if (!r0.sido && isFinite(lat0)) regionB(lat0, lng0).then(function (r) { if (!r) return; if (!body.querySelector('#fSido').value) body.querySelector('#fSido').value = r.sido; if (!body.querySelector('#fSgg').value) body.querySelector('#fSgg').value = r.sigungu; if (!body.querySelector('#fEmd').value) body.querySelector('#fEmd').value = r.emd; });
     var found = null;
     function checkAddr() {
       var q = body.querySelector('#fAddr').value.trim(), msg = body.querySelector('#fChkMsg');
       if (!q) { msg.textContent = '주소를 넣어 주세요'; return Promise.resolve(null); }
       msg.textContent = '확인 중…';
+      function abroadAddr() {
+        return photonSearch(q).then(function (l) {
+          var r = l && l[0];
+          if (!r) { found = null; msg.innerHTML = '<span class="warn-t">' + (l ? '주소를 찾지 못했습니다. 해외 주소는 영어나 현지어로 넣어 주세요.' : '해외 주소 확인 서비스에 연결하지 못했습니다.') + '</span>'; return null; }
+          found = { lat: +r.lat.toFixed(7), lng: +r.lng.toFixed(7), addr: r.addr }; abVis(true);
+          body.querySelector('#fSido').value = r.region.sido; body.querySelector('#fSgg').value = r.region.sigungu; body.querySelector('#fEmd').value = r.region.emd;
+          msg.innerHTML = '✓ 해외 주소: ' + esc((r.name && r.addr.indexOf(r.name) < 0 ? r.name + ' · ' : '') + r.addr) + (existing ? ' <small>(저장할 때 핀을 이 주소로 옮길지 묻습니다)</small>' : ' <small>(위치가 맞는지 지도에서 보세요)</small>');
+          if (noLL) map.easeTo({ center: [found.lng, found.lat], zoom: Math.max(map.getZoom(), 16), offset: [0, -Math.round($('sheet').getBoundingClientRect().height / 2)] });
+          return found;
+        });
+      }
+      if (ab) return abroadAddr();
       return ensureKakao().then(function (ok) {
         if (!ok) { msg.textContent = '주소 확인 서비스에 연결하지 못했습니다'; return null; }
         return new Promise(function (res) {
           new kakao.maps.services.Geocoder().addressSearch(q, function (r, st) {
-            if (st !== kakao.maps.services.Status.OK || !r[0]) { found = null; msg.innerHTML = '<span class="warn-t">주소를 찾지 못했습니다. 지번까지 정확히 넣어 주세요.</span>'; res(null); return; }
+            if (st !== kakao.maps.services.Status.OK || !r[0]) { found = null; if (noLL && !/[가-힣]/.test(q)) { abroadAddr().then(res); return; } msg.innerHTML = '<span class="warn-t">주소를 찾지 못했습니다. 지번까지 정확히 넣어 주세요.</span>'; res(null); return; }
             var a = r[0].address || r[0].road_address || {};
             found = { lat: +r[0].y, lng: +r[0].x, addr: r[0].address_name };
             body.querySelector('#fSido').value = a.region_1depth_name || ''; body.querySelector('#fSgg').value = a.region_2depth_name || ''; body.querySelector('#fEmd').value = a.region_3depth_name || '';
@@ -1449,6 +1568,7 @@
     return esc([r.sido, r.sigungu, r.emd, r.ri].filter(Boolean).join(' '));
   }
   function regionB(lat, lng) {
+    if (!inKorea(lat, lng)) return photonAt(lat, lng).then(function (p) { return p && p.country ? phRegion(p) : null; });   /* v9.6 나라·도시·구역 */
     return ensureKakao().then(function (ok) {
       if (!ok) return null;
       return new Promise(function (res) {
@@ -1484,7 +1604,7 @@
       (function next() {
         if (i >= todo.length) { refilling = false; return; }
         var s = todo[i++];
-        regionB(s.lat, s.lng).then(function (r) { s.region = r || { status: 'unknown', at: nowIso() }; touch(s); persist(); setTimeout(next, 120); });
+        regionB(s.lat, s.lng).then(function (r) { s.region = r || { status: 'unknown', at: nowIso() }; touch(s); persist(); setTimeout(next, inKorea(s.lat, s.lng) ? 120 : 1100); });
       })();
     });
   }
@@ -1602,7 +1722,7 @@
       '<div class="site-cls" style="--c:' + siteColor(s) + '">' + esc(siteLabel(s)) + (s.division ? '' : ' <button class="btn sm" data-act="cls">분야 지정</button>') + '</div>' +
       (!isAreaSite(s) ? '<div class="site-name">' + esc(nameOf(s)) + '</div>' : '') +
       '<div class="addr">' + esc(addrTxt) + ' ' + copyBtn(s.addr) + '</div>' + mapAppBtns(dispName(s), s.lat, s.lng) +
-      '<div class="reg-line">' + regionText(s) + (s.region && s.region.status === 'ok' ? ' <small class="muted">(법정동)</small>' : '') + '</div>' +
+      '<div class="reg-line">' + regionText(s) + (s.region && s.region.status === 'ok' ? ' <small class="muted">' + (inKorea(s.lat, s.lng) ? '(법정동)' : '(해외)') + '</small>' : '') + '</div>' +
       (floorJosagu(s) || s.kind || s.species || s.farmName ? '<div class="site-extra">' + [floorJosagu(s) ? '<b>' + esc(floorJosagu(s)) + '</b>' : '', s.species ? '축종 <b>' + esc(s.species) + '</b>' : '', s.farmName ? '농장 <b>' + esc(s.farmName) + '</b>' : '', s.kind ? '구분 <b>' + esc(s.kind) + '</b>' : ''].filter(Boolean).join(' · ') + '</div>' : '') +
       (fg ? '<div class="fm-box"><b>👤 ' + esc(fg.name || '이름 없음') + ' 농가 · ' + fg.list.length + '건</b><div>' + fg.list.map(function (x) { return '<button type="button" class="fm-c' + (x === s ? ' on' : '') + '" data-fm="' + x.id + '"><b>' + esc(x.kind || '구분 없음') + '</b><small>' + esc(addrTail(x) || '') + '</small></button>'; }).join('') + '</div><button type="button" class="btn sm" data-act="fadd">＋ 이 농가에 논·밭·대지 추가</button></div>' : '') +
       (prods.length ? '<div class="prod-link">🌾 생산량: ' + prods.map(function (p) { return '<button type="button" class="chip prod" data-prod="' + p.id + '">' + esc(p.crop || '생산량') + (nameOf(p) !== '없음' ? ' · ' + esc(nameOf(p)) : '') + '</button>'; }).join(' ') + '</div>' : '') +
@@ -1613,13 +1733,13 @@
         '<button class="btn" data-act="today">' + (ord ? '오늘 방문 빼기' : '＋ 오늘 방문에 추가') + '</button>' +
         '<button class="btn" data-act="visit">✔ 방문 기록(메모)</button>' +
       '</div>' +
-      '<div class="pv-row"><b>🔭 현장 미리보기</b><div><button type="button" data-pv="3d">🏔 3D 지도</button><button type="button" data-pv="k">카카오 로드뷰</button><button type="button" data-pv="n">네이버 거리뷰</button></div></div>' +   /* v9.2 */
+      (!inKorea(s.lat, s.lng) ? '' : '<div class="pv-row"><b>🔭 현장 미리보기</b><div><button type="button" data-pv="3d">🏔 3D 지도</button><button type="button" data-pv="k">카카오 로드뷰</button><button type="button" data-pv="n">네이버 거리뷰</button></div></div>') +   /* v9.2 · v9.6 해외는 위의 구글 지도·거리뷰 단추 */
       '<div id="svCard"></div>' +
       '<div id="phCard"></div>' +   /* v7.2 이 조사구 사진 */
       (s.division === 'agri' && (s.type === 'livecost' || s.type === 'livestock') ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/dudang/" target="_blank" rel="noopener">🐄 두당 열기 (새 창)</a></div>' : '') +
       (s.division === 'agri' && s.type === 'prod' ? '<div class="row"><a class="btn full ext-link" href="https://ubaldos00-ship-it.github.io/home/" target="_blank" rel="noopener">🌾 텐아르 열기 (새 창)</a></div>' : '') +
       '<div id="wxCard"></div>' +   /* v6.8 조사구 날씨 */
-      '<div class="row"><button class="btn" style="flex:1" data-act="park">🅿 주변 주차장</button><button class="btn" style="flex:1" data-act="crime">🛡 이 지역 범죄 통계</button></div>' +
+      '<div class="row"' + (inKorea(s.lat, s.lng) ? '' : ' hidden') + '><button class="btn" style="flex:1" data-act="park">🅿 주변 주차장</button><button class="btn" style="flex:1" data-act="crime">🛡 이 지역 범죄 통계</button></div>' +
       '<div class="row"><button class="btn sf-go full" data-act="safe">🚨 이 핀 위치 보내기 (출장다녀오겠습니다)</button></div>' +
       (s.memo ? '<label class="fld">메모</label><div class="memo">' + esc(s.memo) + '</div>' : '') +
       changesHtml(s) +
@@ -1717,6 +1837,7 @@
     $('moveSave').onclick = function () { end(); openSite(s.id, { refresh: true }); };
   }
   function jibunAt(lat, lng) {
+    if (!inKorea(lat, lng)) return Promise.resolve(null);
     return ensureKakao().then(function (ok) {
       if (!ok) return null;
       return new Promise(function (res) {
@@ -1866,13 +1987,14 @@
       ['네이버 지도', 'nmap://route/car?dlat=' + lat + '&dlng=' + lng + '&dname=' + n + '&appname=odigo', 'https://map.naver.com/p/search/' + n],
       ['카카오맵', 'kakaomap://route?ep=' + lat + ',' + lng + '&by=CAR', 'https://map.kakao.com/link/to/' + n + ',' + lat + ',' + lng],
       ['T맵', 'tmap://route?goalname=' + n + '&goalx=' + lng + '&goaly=' + lat, 'https://tmap.life/route?goalx=' + lng + '&goaly=' + lat]
-    ];
+    ], ab = !inKorea(+lat, +lng);
+    if (ab) apps = [['구글 지도']];   /* v9.6 */
     var body = openSheet('🚗 길찾기 · ' + (name || '목적지'),
       '<div class="row"><button class="btn primary full" id="navOdigo">🧭 어디고 지도로 길찾기 (조사구 핀 함께 보기)</button></div>' +
       '<p class="muted">또는 외부 지도 앱으로 길찾기를 엽니다.</p>' +
       apps.map(function (a, i) { return '<div class="row"><button class="btn full" data-i="' + i + '">' + a[0] + '</button></div>'; }).join(''));
     body.querySelectorAll('[data-i]').forEach(function (b) {
-      b.addEventListener('click', function () { var a = apps[+b.getAttribute('data-i')]; addDest({ name: name, lat: +lat, lng: +lng }); closeSheet(); openAppOrWeb(a[1], a[2]); });
+      b.addEventListener('click', function () { var a = apps[+b.getAttribute('data-i')]; addDest({ name: name, lat: +lat, lng: +lng }); closeSheet(); if (ab) openGoogle('dir', lat, lng); else openAppOrWeb(a[1], a[2]); });
     });
     body.querySelector('#navOdigo').addEventListener('click', function () { if (window.OdigoNav) OdigoNav.open({ end: { name: name || '목적지', lat: +lat, lng: +lng } }); else toast('길찾기 기능을 불러오지 못했습니다'); });
   }
@@ -1895,7 +2017,12 @@
     }).then(function (ok) { if (!ok) kakaoP = null; return ok; });
     return kakaoP;
   }
-  function kakaoSearch(q) {
+  /* v9.6 해외를 보고 있으면 해외 결과 먼저, 우리나라를 보고 있으면 카카오에 없을 때만 해외 검색 */
+  function kakaoSearch(q, live) {
+    if (centerAbroad()) return Promise.all([photonSearch(q), kakaoSearchKr(q).catch(function () { return null; })]).then(function (x) { return x[0] || x[1] ? (x[0] || []).slice(0, 10).concat(x[1] || []) : null; });
+    return kakaoSearchKr(q).then(function (l) { return live || l && l.length ? l : photonSearch(q).then(function (f) { return f && f.length ? f : l; }); });
+  }
+  function kakaoSearchKr(q) {
     return ensureKakao().then(function (ok) {
       if (!ok) return null;
       var c = map.getCenter();
@@ -1929,6 +2056,7 @@
   }
   /* 좌표 → 행정동(H) 1·2단계 (범죄 통계 시군구 연결용 — 조사구 분류는 법정동 B를 씀) */
   function regionOf(lat, lng) {
+    if (!inKorea(lat, lng)) return Promise.resolve(null);
     return ensureKakao().then(function (ok) {
       if (!ok) return null;
       return new Promise(function (res) {
@@ -1944,6 +2072,7 @@
   }
   /* v5.7 좌표 → 도로명·지번·우편번호·건물명 (롱프레스 팝업·위치정보 창) */
   function addrDetail(lat, lng) {
+    if (!inKorea(lat, lng)) return photonAt(lat, lng).then(function (p) { return p ? { road: phAddr(p), jibun: '', zip: p.postcode || '', bldg: p.name || '' } : null; });
     return ensureKakao().then(function (ok) {
       if (!ok) return null;
       return new Promise(function (res) {
@@ -1958,6 +2087,7 @@
     }).catch(function () { return null; });
   }
   function reverseGeocode(lat, lng) {
+    if (!inKorea(lat, lng)) return photonAt(lat, lng).then(function (p) { return p ? phAddr(p) : ''; });
     return ensureKakao().then(function (ok) {
       if (!ok) return '';
       return new Promise(function (res) {
@@ -2099,18 +2229,18 @@
       return '<button class="sr-item" data-sid="' + s.id + '"><b><span class="sr-kind" style="background:' + siteColor(s) + '">내 조사구</span>' + hl(s.name, q) + '</b><span>' + esc(siteLabel(s)) + ' · ' + esc(s.addr) + '</span></button>';
     }).join('');
     if (live) mineHtml = '<div class="sr-live">추천 · 누르면 이동 · 엔터 = 전체 결과</div>' + mineHtml;
-    box.innerHTML = mineHtml + '<div class="sr-empty">카카오 검색 중…</div>';
+    box.innerHTML = mineHtml + '<div class="sr-empty">검색 중…</div>';
     function bindMine() {
       box.querySelectorAll('[data-sid]').forEach(function (b) {
         b.addEventListener('click', function () { hideResults(); $('searchInput').blur(); var s = findSite(b.getAttribute('data-sid')); if (!s) return; goFound(s, q); });
       });
     }
     bindMine();
-    (privateQuery(q) ? Promise.resolve([]) : kakaoSearch(q)).then(function (list) {
+    (privateQuery(q) ? Promise.resolve([]) : kakaoSearch(q, live)).then(function (list) {
       if (seq !== srSeq) return;   /* 그 사이 글자를 더 쳤으면 버림 */
       var h = mineHtml;
       if (list === null) h += '<div class="sr-empty">검색 서비스에 연결하지 못했습니다. 인터넷 연결을 확인하거나 지도를 길게 눌러 위치를 직접 저장하세요.</div>';
-      else if (!list.length) h += mine.length ? '' : '<div class="sr-empty">「' + esc(q) + '」 검색 결과가 없습니다.</div>';
+      else if (!list.length) h += mine.length ? '' : '<div class="sr-empty">「' + esc(q) + '」 검색 결과가 없습니다. 해외 장소는 영어나 현지 이름으로 찾으세요.</div>';
       else h += list.slice(0, live ? 8 : 15).map(function (r, i) {
         return '<button class="sr-item" data-i="' + i + '"><b><span class="sr-kind">' + r.kind + '</span>' + hl(r.name, q) + '</b><span>' + esc(r.addr) + '</span></button>';
       }).join('');
@@ -2146,7 +2276,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = '<div class="pop-h"><b>' + esc(r.name) + '</b> <span class="cpw">' + copyBtn(r.addr) + '</span></div>' +
       '<div class="pop-addr">' + esc(r.jibun && r.jibun !== r.addr ? '지번 ' + r.jibun : (r.addr ? '' : r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + ' · 주소 확인 중…')) + '</div>' +
-      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info>ⓘ 위치정보</button><button type="button" class="ma-i" data-wx>🌤 날씨</button><button type="button" class="ma-i" data-rv>👀 거리뷰</button></div>' +
+      '<div class="pop-apps">' + mapAppBtns(r.name, r.lat, r.lng) + '<button type="button" class="ma-i" data-info' + (inKorea(r.lat, r.lng) ? '' : ' hidden') + '>ⓘ 위치정보</button><button type="button" class="ma-i" data-wx>🌤 날씨</button><button type="button" class="ma-i" data-rv' + (inKorea(r.lat, r.lng) ? '' : ' hidden') + '>👀 거리뷰</button></div>' +
       '<div class="pop-2"><button class="btn primary" data-s>조사구 등록</button><button class="btn" data-nav>🚗 길찾기</button></div>' +
       '<button class="btn sf-go full" data-sf style="margin-top:6px">🚨 이 위치 보내기</button>';
     var pop = new maplibregl.Popup({ offset: 40, closeButton: true, closeOnClick: false, maxWidth: '280px' })
@@ -2596,6 +2726,7 @@
   window.OdigoApp = { sdkKey: function (k) { return k === 'kakao' ? KAKAO_JS_KEY : VWORLD_API_KEY; },   /* v9.2 현장 미리보기 화면이 씀 (공개 키, 도메인 제한) */
     recentDest: { list: function () { return rcView('d'); }, add: addDest, del: function (k) { rcDel('d', k); } },   /* v8.8 길찾기 최근 목적지 */
     search: function (q) { return searchPlaces(q); }, showPlace: function (r) { closeSheet(); showCandidate(r); },   /* v6.8 위치정보 공공기관 → 지도 핀·길찾기 */ map: map, stopLocate: function () { if (locMode !== 'off' || meMarker) stopAll(); }, openNav: openNav, openSheet: openSheet, closeSheet: closeSheet, toast: toast, regionOf: regionOf,
+    inKorea: inKorea, openGoogle: openGoogle,   /* v9.6 */
     ensureKakao: ensureKakao, reverseGeocode: reverseGeocode, addrDetail: addrDetail, showSharedPin: showSharedPin,
     setPinLabels: setPinLabels, mapAppBtns: mapAppBtns, copyBtn: copyBtn, pwBox: pwBox, pwGet: pwGet, dispName: dispName, openAppOrWeb: openAppOrWeb, pinVars: pinVars, openPinSettings: function () { if (db.profile) openPinSettings(); else openProfile(true); },
     getProfile: function () { return db.profile; }, openSite: function (id, o) { openSite(id, o); },
