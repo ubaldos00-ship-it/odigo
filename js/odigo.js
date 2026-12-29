@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v9.0';
+  var APP_VERSION = 'v9.1';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -553,6 +553,7 @@
     curView = null;
     sheetLocked = !!(opt && opt.lock);
     $('sheetClose').hidden = sheetLocked;
+    $('sheet').classList.toggle('lock', sheetLocked);   /* v9.1 처음 설정 창은 높게: 안내문 아래 닉네임 칸까지 한 번에 보이게 */
     $('sheetTitle').textContent = title; curTitle = title;
     var pane = document.createElement('div'); pane.className = 'pane'; pane.innerHTML = html || '';
     while (b.firstChild) b.removeChild(b.firstChild);
@@ -575,7 +576,7 @@
     if (e.pane.querySelector('.cal')) { openCal(calCur); return; }   /* v8.7 새 방문 기록을 달력에 바로 */
     if (e.view && findSite(e.view)) openSite(e.view, { refresh: true });   /* 조사구 카드는 최신 내용으로 다시 그림 */
   }
-  function closeSheet(force) { if (sheetLocked && force !== true) return; sheetLocked = false; navStack = []; $('sheetClose').hidden = false; $('sheet').hidden = true; $('sheetBackdrop').hidden = true; updBack(); }
+  function closeSheet(force) { if (sheetLocked && force !== true) return; sheetLocked = false; navStack = []; $('sheetClose').hidden = false; $('sheet').classList.remove('lock'); $('sheet').hidden = true; $('sheetBackdrop').hidden = true; updBack(); }
   /* 접기(머리만 남김) · 위 막대를 끌어 높이 조절 (텐아르 시트처럼) */
   var sheetH = null;
   function setSheetMin(m) { $('sheet').classList.toggle('min', !!m); $('sheetMin').textContent = m ? '▴' : '▾'; $('sheetMin').title = m ? '펼치기' : '접기'; }
@@ -643,10 +644,13 @@
     el.innerHTML = h + '<p class="muted" id="pfWhere">연 곳: ' + w + ' · ' + APP_VERSION + '</p>';
     if (window.OdigoStore && OdigoStore.createdAt) OdigoStore.createdAt().then(function (t) { var x = el.querySelector('#pfWhere'); if (x && t) x.textContent += ' · 저장소 만든 때 ' + String(t).slice(5, 16).replace('T', ' '); });
   }
+  /* v9.1 「누가 볼까」 걱정하는 처음 사용자에게 저장 위치를 먼저 알림. 밖으로 나가는 경우도 함께 적음 */
+  var PRIV_HTML = '<div class="priv"><b>🔒 내 기록은 이 휴대폰에만 저장됩니다</b><ul><li>닉네임·소속·조사구·메모·방문 기록은 서버로 보내지 않습니다.</li><li>다른 사람도, 어디고를 만든 사람도 볼 수 없습니다.</li></ul>' +
+    '<small>내가 카톡·문자·파일로 직접 보낼 때만 상대방이 봅니다. 주소 검색·길찾기·날씨는 검색어나 위치만 지도·날씨 서비스에 보냅니다. 접속 횟수는 통계로 셉니다.</small></div>';
   function openProfile(first) {
     var p = db.profile || {};
     var body = openSheet(first ? '어디고에 오신 것을 환영합니다' : '⚙ 내 설정',
-      (first ? '<p class="muted">처음 한 번만 설정합니다. 나중에 ⓘ › 내 설정에서 바꿀 수 있습니다.</p><div id="pfNote"></div>' : '') +
+      (first ? '<p class="muted">처음 한 번만 설정합니다. 나중에 ⓘ › 내 설정에서 바꿀 수 있습니다.</p>' + PRIV_HTML + '<div id="pfNote"></div>' : '') +
       '<label class="fld">닉네임</label><input class="inp" id="pfNick" maxlength="12" value="' + esc(p.nickname || '') + '" placeholder="예: 현장하늘" autocomplete="nickname">' +
       '<p class="muted">텐아르 게임에서 쓰는 이름을 넣어 주세요. 어디고 화면과 카톡·문자 메시지에 이 이름이 들어갑니다.</p>' +
       '<label class="fld">주요업무분야 (여러 개 고를 수 있음)</label>' + divRadios(p.divisions && p.divisions.length ? p.divisions : p.division) +
@@ -681,7 +685,7 @@
         createdAt: (db.profile && db.profile.createdAt) || nowIso(), updatedAt: nowIso() });
       activeDiv = null; mapFilter = null;
       persist();
-      function done() { closeSheet(true); if (first) openHome(d); }
+      function done() { closeSheet(true); if (!first) return; if (window.OdigoTutor) OdigoTutor.offer(function () { openHome(d); }); else openHome(d); }
       if (tried) { done(); toast('저장하지 못한 채로 시작합니다. 닫으면 설정이 사라집니다'); return; }
       /* v7.3 저장소에서 다시 읽어 확인한 뒤에만 「저장했습니다」 */
       btn.disabled = true; btn.textContent = '저장 확인 중…';
@@ -1411,7 +1415,7 @@
           clearTemp();
           var ng = farmOfSite(ns);
           toast(ng && ng.list.length > 1 ? '「' + ng.name + '」 농가에 추가했습니다 · 모두 ' + ng.list.length + '건' : '저장했습니다'); openSite(ns.id); flyToVisible(ns, map.getZoom());
-          if (ng && ng.name && confirm('「' + ng.name + '」 농가에 ' + (ns.kind ? '「' + ns.kind + '」 ' : '') + '조사구를 추가했습니다. (모두 ' + ng.list.length + '건)\n\n같은 농가에 다른 논·밭·대지를 더 추가할까요?\n[확인] 계속 추가   [취소] 끝')) openFarmAdd(ns);
+          if (ng && ng.name && !document.body.classList.contains('tutoring') && confirm('「' + ng.name + '」 농가에 ' + (ns.kind ? '「' + ns.kind + '」 ' : '') + '조사구를 추가했습니다. (모두 ' + ng.list.length + '건)\n\n같은 농가에 다른 논·밭·대지를 더 추가할까요?\n[확인] 계속 추가   [취소] 끝')) openFarmAdd(ns);
         }
       }
       if (noLL && !found) { checkAddr().then(function (f) { if (f) go(); else toast('주소로 위치를 찾지 못해 저장하지 않았습니다'); }); return; }
@@ -2349,6 +2353,7 @@
       /* v6.4 어디고 QR·주소·복사·공유 */
       '<div class="app-qr"><img src="img/odigo_qr.png" alt="어디고 QR코드" width="112" height="112"><div><b>어디고 주소</b><div class="app-url">' + ODIGO_HOME + '</div>' +
       '<div class="row" style="margin:6px 0 0"><button class="btn sm" id="appCopy">📋 주소 복사</button><button class="btn sm primary" id="appShare">📤 공유</button></div></div></div>' +
+      '<div class="row"><button class="btn primary full" id="goTutor">📖 따라 하기 (처음 사용법)</button></div>' +
       storeNotice() +
       '<div class="row"><button class="btn" id="goSet">⚙ 내 설정</button><button class="btn" id="goHome">나의 조사구 현황</button><button class="btn" id="goGift">🎁 답례품·수첩·달력</button></div>' +
       '<label class="fld">자료 파일 (암호화)</label>' +
@@ -2388,6 +2393,7 @@
       if (!confirm('새로 시작할까요? 열 수 없는 자료는 지우지 않고 따로 보관합니다.')) return;
       OdigoStore.startOver().then(function (d) { db = d; storeStatus = 'new'; closeSheet(); persist(); openProfile(true); }, function () { toast('새로 시작하지 못했습니다'); });
     });
+    body.querySelector('#goTutor').addEventListener('click', function () { if (!db.profile) openProfile(true); else if (window.OdigoTutor) OdigoTutor.offer(); });
     body.querySelector('#goSet').addEventListener('click', function () { openProfile(!db.profile); });
     body.querySelector('#goHome').addEventListener('click', function () { if (db.profile) openHome(); else openProfile(true); });
     body.querySelector('#bkSave').addEventListener('click', exportBackup);
@@ -2655,6 +2661,7 @@
       if (r.unreadable) toast('열 수 없는 기록 ' + r.unreadable + '건은 지우지 않고 보관 중입니다');
       if (r.status === 'nocrypto' || r.status === 'keylost' || r.status === 'legacyfail') { $('btnInfo').click(); return; }
       if (db.profile && !loadJSON(SETUP_KEY, null)) saveJSON(SETUP_KEY, { at: db.profile.updatedAt || nowIso(), v: APP_VERSION });
+      if (window.OdigoTutor) OdigoTutor.boot();   /* v9.1 연습하다 닫은 조사구 정리 */
       backupRemind();
       if (!db.profile && !OPENED_BY_PIN) openProfile(true);
       else if (db.profile) setTimeout(iosSafariTip, 1200);   /* v6.1 처음 설정 창과 겹치지 않게: 설정이 끝난 뒤 다음 열 때 */
