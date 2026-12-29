@@ -88,7 +88,7 @@
       if (pickEl.checked) {
         if (!chosen) { chosen = {}; list.forEach(function (s) { chosen[s.id] = true; }); }
         listEl.innerHTML = list.length ? list.map(function (s) {
-          return '<label class="un-row"><input type="checkbox" data-sid="' + s.id + '"' + (chosen[s.id] ? ' checked' : '') + '><span><b>' + esc(s.name) + '</b><small>' + esc([s.josaguNo ? '조사구 ' + s.josaguNo : '', s.addr].filter(Boolean).join(' · ')) + '</small></span></label>';
+          return '<label class="un-row"><input type="checkbox" data-sid="' + s.id + '"' + (chosen[s.id] ? ' checked' : '') + '><span><b>' + esc(s.name) + '</b><small>' + esc([D().idText(s), s.addr].filter(Boolean).join(' · ')) + '</small></span></label>';
         }).join('') : '<p class="muted">이 범위에 조사구가 없습니다.</p>';
         listEl.querySelectorAll('[data-sid]').forEach(function (c) { c.addEventListener('change', function () { chosen[c.getAttribute('data-sid')] = c.checked; summary(); }); });
       } else listEl.innerHTML = '';
@@ -164,15 +164,15 @@
     }).then(function (ok) { if (!ok) xP = null; return ok; });
     return xP;
   }
-  var HEAD = ['업무분야', '조사유형', '작물', '조사구명', '조사구번호', '층', '카드', '구분', '축종', '농장명', '시도', '시군구', '읍면동', '리', '본지번', '부지번', '주소', '위도', '경도', '메모'];
+  var HEAD = ['업무분야', '조사유형', '작물', '조사구명', '번호(조사구·농가·사업체·가구)', '층', '구분', '축종', '농장명', '시도', '시군구', '읍면동', '리', '본지번', '부지번', '주소', '위도', '경도', '메모'];
   /* 열 이름 → 항목 (텐아르 조사구 양식 이름 포함) */
   var ALIAS = {
     division: ['업무분야', '분야', '업무', '과'],
     type: ['조사유형', '유형', '조사명', '조사종류'],
     crop: ['작물', '작물명', '품목'],
     name: ['조사구명', '조사구 이름', '조사구이름', '이름', '장소명', '명칭', '상호', '대상'],
-    josaguNo: ['조사구번호', '조사구 번호', '조사구'],
-    floor: ['층'], card: ['카드'], kind: ['구분', '지목'], species: ['축종'], farmName: ['농장명', '농장', '농장이름'],
+    josaguNo: ['번호(조사구·농가·사업체·가구)', '조사구번호', '조사구', '농가번호', '사업체번호', '가구번호', '가계조사구번호', '경활가구번호', '관리번호'],
+    floor: ['층'], kind: ['구분', '지목'], species: ['축종'], farmName: ['농장명', '농장', '농장이름'],
     sido: ['시도'], sigungu: ['시군구'], emd: ['읍면동'], ri: ['리', '동리'],
     bon: ['본지번', '본번'], bu: ['부지번', '부번'],
     addr: ['주소', '초입주소', '소재지', '지번주소', '도로명주소'],
@@ -197,9 +197,9 @@
       var T = D();
       var wb = XLSX.utils.book_new();
       var ex = [HEAD,
-        ['농어업과', '생산량', '양파', '다산 101 조사구', '101', '2', '3', '밭', '', '', '경상북도', '고령군', '다산면', '호촌리', '123', '4', '', '', '', '대문 왼쪽 창고'],
-        ['농어업과', '재배면적', '', '대가야 7', '7', '', '', '논', '', '', '', '', '', '', '', '', '경북 고령군 대가야읍 지산리 188-1', '', '', ''],
-        ['경제과', '물가', '', '고령시장 1', '', '', '', '응답자집', '', '', '', '', '', '', '', '', '', '35.72720', '128.26310', '']];
+        ['농어업과', '생산량', '양파', '다산 101 조사구', '101', '2', '밭', '', '', '경상북도', '고령군', '다산면', '호촌리', '123', '4', '', '', '', '대문 왼쪽 창고'],
+        ['농어업과', '재배면적', '', '대가야 7', '7', '', '논', '', '', '', '', '', '', '', '', '경북 고령군 대가야읍 지산리 188-1', '', '', ''],
+        ['경제과', '물가', '', '고령시장 1', '', '', '응답자집', '', '', '', '', '', '', '', '', '', '35.72720', '128.26310', '']];
       var ws = XLSX.utils.aoa_to_sheet(ex);
       ws['!cols'] = HEAD.map(function (h) { return { wch: h === '주소' ? 34 : h === '조사구명' || h === '메모' ? 18 : 10 }; });
       XLSX.utils.book_append_sheet(wb, ws, '조사구');
@@ -208,6 +208,7 @@
         ['· 위치: 위도·경도가 있으면 그대로 씁니다. 없으면 「주소」, 그것도 없으면 시도·시군구·읍면동·리·본지번·부지번으로 찾습니다.'],
         ['· 위치를 찾지 못한 줄은 올리지 않고 줄 번호를 알려 줍니다(임의 위치에 찍지 않음).'],
         ['· 업무분야·조사유형·작물이 비어 있으면 올릴 때 화면에서 고른 값으로 넣습니다.'],
+        ['· 층은 재배면적·생산량만 씁니다. 번호 칸에는 재배면적·생산량은 조사구, 가계는 가계조사구번호, 농가 조사는 농가번호, 경제활동은 경활가구번호, 사업체 조사는 사업체번호를 넣습니다.'],
         ['· 본지번 0359 / 부지번 0000 처럼 0이 붙어 있어도 됩니다(→ 359).'],
         ['· 텐아르 조사구 양식(번호·시도·시군구·읍면동·리·본지번·부지번·층·조사구·초입주소·위도·경도·비고·메모)도 그대로 올릴 수 있습니다.'], [''],
         ['업무분야', '조사유형 (쓸 수 있는 값)']].concat(T.DIVISIONS.map(function (d) { return [d.name, d.types.map(function (t) { return t.name; }).join(', ')]; }))
@@ -277,7 +278,7 @@
       var name = cell(r, m, 'name') || [tp.name, no ? no : '', !no ? addr.split(' ').slice(-2).join(' ') : ''].filter(Boolean).join(' ');
       var kind = cell(r, m, 'kind');
       var memo = [cell(r, m, 'memo'), cell(r, m, 'note')].filter(Boolean).join(' / ');
-      return { row: hi + idx + 2, division: dv.id, type: tp.id, crop: crop, name: name, species: cell(r, m, 'species'), farmName: cell(r, m, 'farmName'), josaguNo: no, floor: stripNum(cell(r, m, 'floor')), card: stripNum(cell(r, m, 'card')),
+      return { row: hi + idx + 2, division: dv.id, type: tp.id, crop: crop, name: name, species: cell(r, m, 'species'), farmName: cell(r, m, 'farmName'), josaguNo: no, floor: T.usesFloor(dv.id, tp.id) ? stripNum(cell(r, m, 'floor')) : '', card: '',
         kind: T.KINDS.indexOf(kind) >= 0 ? kind : (kind ? '기타' : ''), addr: addr, memo: memo,
         lat: okLL ? lat : null, lng: okLL ? lng : null,
         region: sido && sgg && emd ? { basis: 'file', sido: sido, sigungu: sgg, emd: emd, ri: ri, status: 'ok', at: new Date().toISOString() } : null,
@@ -303,7 +304,7 @@
       '<tr><th>위치 정보 없음(제외)</th><td>' + bad.length + '줄' + (bad.length ? ' <small>(' + bad.slice(0, 8).map(function (x) { return x.row + '행'; }).join(', ') + (bad.length > 8 ? '…' : '') + ')</small>' : '') + '</td></tr>' +
       '<tr><th>이미 있는 조사구(건너뜀)</th><td>' + dup.length + '줄</td></tr></table>' +
       '<label class="fld">업무별</label><div class="x-by">' + Object.keys(by).map(function (k) { return '<span>' + esc(k) + ' <b>' + by[k] + '</b></span>'; }).join('') + '</div>' +
-      '<label class="fld">처음 5줄</label>' + items.slice(0, 5).map(function (x) { return '<div class="x-row"><b>' + esc(x.name) + '</b> <small>' + esc([x.josaguNo ? '조사구 ' + x.josaguNo : '', x.addr || (x.lat != null ? x.lat.toFixed(5) + ', ' + x.lng.toFixed(5) : '')].filter(Boolean).join(' · ')) + '</small></div>'; }).join('') +
+      '<label class="fld">처음 5줄</label>' + items.slice(0, 5).map(function (x) { return '<div class="x-row"><b>' + esc(x.name) + '</b> <small>' + esc([T.idText(x), x.addr || (x.lat != null ? x.lat.toFixed(5) + ', ' + x.lng.toFixed(5) : '')].filter(Boolean).join(' · ')) + '</small></div>'; }).join('') +
       '<div class="x-prog" id="xProg" hidden><div><span id="xBar"></span></div><small id="xMsg"></small></div>' +
       '<div class="row"><button class="btn primary" id="xGo" style="flex:1">' + (need.length ? '위치 찾고 ' : '') + '올리기</button><button class="btn" id="xNo">취소</button></div>');
     body.querySelector('#xNo').addEventListener('click', function () { A().closeSheet(); A().toast('취소했습니다'); });
@@ -575,7 +576,7 @@
       if (pickEl.checked) {
         if (!chosen) chosen = {};
         listEl.innerHTML = list.length ? '<label class="chk-all"><input type="checkbox" id="dAll"> 모두 선택</label>' + list.map(function (s) {
-          return '<label class="un-row"><input type="checkbox" data-sid="' + s.id + '"' + (chosen[s.id] ? ' checked' : '') + '><span><b>' + esc(s.name) + '</b><small>' + esc([s.josaguNo ? '조사구 ' + s.josaguNo : '', s.addr].filter(Boolean).join(' · ')) + '</small></span></label>';
+          return '<label class="un-row"><input type="checkbox" data-sid="' + s.id + '"' + (chosen[s.id] ? ' checked' : '') + '><span><b>' + esc(s.name) + '</b><small>' + esc([D().idText(s), s.addr].filter(Boolean).join(' · ')) + '</small></span></label>';
         }).join('') : '<p class="muted">이 범위에 조사구가 없습니다.</p>';
         listEl.querySelectorAll('[data-sid]').forEach(function (c) { c.addEventListener('change', function () { chosen[c.getAttribute('data-sid')] = c.checked; summary(); }); });
         var all = listEl.querySelector('#dAll');

@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = 'v9.4';
+  var APP_VERSION = 'v9.5';
   var ODIGO_HOME = 'https://ubaldos00-ship-it.github.io/odigo/';
   /* 키는 HTML에 노출되는 공개키 — 두 서비스 모두 허용 도메인(https://ubaldos00-ship-it.github.io)으로 제한됨 */
   var VWORLD_API_KEY = '00EB5BC0-22B4-3B7E-89D1-341699F7CE05';
@@ -462,7 +462,17 @@
     }
     return nameOf(s);
   }
-  function floorJosagu(s) { return [s.floor ? p2(s.floor) + '층' : '', s.josaguNo ? p4(s.josaguNo) + '조사구' : ''].filter(Boolean).join(' '); }
+  /* v9.5 층·조사구는 작물재배와 생산량만 씀. 다른 조사는 같은 칸(josaguNo)에 조사별 번호를 넣고 이름만 다르게 보임 */
+  var ID_NAMES = {
+    'agri/rice': '사업체번호', 'agri/farmsale': '농가번호', 'agri/livecost': '농가번호', 'agri/livestock': '농가번호', 'agri/farmecon': '농가번호', 'agri/farmcost': '농가번호', 'agri/census': '농가번호', 'agri/grain': '가구번호',
+    'econ/mining': '사업체번호', 'econ/service': '사업체번호', 'econ/constr': '사업체번호', 'econ/online': '사업체번호', 'econ/price': '사업체번호',
+    'social/household': '가계조사구번호', 'social/econact': '경활가구번호', 'social/employ': '가구번호',
+    'proxy/employ': '가구번호', 'proxy/census': '농가번호', 'proxy/finance': '가구번호'
+  };
+  function usesFloor(divId, typeId) { return !divId || divId === 'agri' && (typeId === 'area' || typeId === 'prod'); }
+  function idName(divId, typeId) { return usesFloor(divId, typeId) ? '조사구' : ID_NAMES[divId + '/' + typeId] || '관리번호'; }
+  function idText(s) { return s.josaguNo ? idName(s.division, s.type) + ' ' + s.josaguNo : ''; }
+  function floorJosagu(s) { return !usesFloor(s.division, s.type) ? idText(s) : [s.floor ? p2(s.floor) + '층' : '', s.josaguNo ? p4(s.josaguNo) + '조사구' : ''].filter(Boolean).join(' '); }
   /* 카카오맵·네이버지도 앱 바로가기 (모든 팝업 공용) */
   function mapAppBtns(name, lat, lng) {
     var a = ' data-n="' + esc(name || '위치') + '" data-lat="' + (+lat).toFixed(6) + '" data-lng="' + (+lng).toFixed(6) + '"';
@@ -975,6 +985,7 @@
       if (f.sido && r.sido !== f.sido) return false;
       if (f.sigungu && r.sigungu !== f.sigungu) return false;
       if (f.emd && r.emd !== f.emd) return false;
+      if ((f.floor || f.josaguNo && !o.type) && !usesFloor(s.division, s.type)) return false;   /* v9.5 */
       if (f.floor && String(s.floor || '') !== f.floor) return false;
       if (f.josaguNo && String(s.josaguNo || '') !== f.josaguNo) return false;
       if (f.kind && s.kind !== f.kind) return false;
@@ -1009,8 +1020,8 @@
       sel('sigungu', '시군구', sggs, true, !sido, sgg) +
       sel('emd', '읍면동', uniq(function (s) { return reg(s).emd; }, inSgg), true, !sgg) +
       (t && t.crops ? sel('crop', '작물', uniq(function (s) { return s.crop; }, inEmd)) : '') +
-      sel('floor', '층', uniq(function (s) { return s.floor ? String(s.floor) : ''; }, inCrop)) +
-      sel('josaguNo', '조사구', uniq(function (s) { return s.josaguNo ? String(s.josaguNo) : ''; }, inCrop.filter(function (s) { return !f.floor || String(s.floor || '') === f.floor; }))) +
+      sel('floor', '층', uniq(function (s) { return s.floor && usesFloor(s.division, s.type) ? String(s.floor) : ''; }, inCrop)) +
+      sel('josaguNo', o.type ? idName(o.div, o.type) : '조사구', uniq(function (s) { return s.josaguNo && (o.type || usesFloor(s.division, s.type)) ? String(s.josaguNo) : ''; }, inCrop.filter(function (s) { return !f.floor || String(s.floor || '') === f.floor; }))) +
       sel('kind', '구분', uniq(function (s) { return s.kind; }, inCrop)) +
       '</div>';
   }
@@ -1288,9 +1299,8 @@
       classifyFields(dv, s.type || o.type || lp.type, s.crop || o.crop || lp.crop) +
       (existing ? '' : '<div id="fFarmW" class="fm-box" hidden><label class="fld" style="margin-top:0">👤 농가 (한 사람에 논·밭·대지 여러 건)</label><select class="inp" id="fFarmSel"></select><p class="muted" id="fFarmMsg" style="margin:4px 0 0"></p></div>') +
       '<div class="f-grid">' +
-        '<label><span>층 <b class="req" data-req>*</b></span><input class="inp" id="fFloor" inputmode="numeric" value="' + esc(s.floor || '') + '" placeholder="예: 7"></label>' +
-        '<label><span>조사구 <b class="req" data-req>*</b></span><input class="inp" id="fNo" value="' + esc(s.josaguNo || '') + '" placeholder="예: 8"></label>' +
-        '<label><span>카드</span><input class="inp" id="fCard" value="' + esc(s.card || '') + '" placeholder="예: 3"></label>' +
+        '<label id="fFloorW"><span>층 <b class="req" data-req>*</b></span><input class="inp" id="fFloor" inputmode="numeric" value="' + esc(s.floor || '') + '" placeholder="예: 7"></label>' +
+        '<label><span><span id="fNoT" style="display:inline;margin:0">조사구</span> <b class="req" data-req>*</b></span><input class="inp" id="fNo" value="' + esc(s.josaguNo || '') + '"></label>' +
         '<label><span>구분</span><select class="inp" id="fKind"><option value="">선택 안 함</option>' + KINDS.map(function (k) { return '<option' + (s.kind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></label>' +
       '</div>' +
       '<div class="f-grid" id="fLiveW">' +
@@ -1317,6 +1327,9 @@
       var a = isArea();
       body.querySelectorAll('[data-req]').forEach(function (x) { x.hidden = !a; });
       body.querySelector('#fNameW').hidden = a;   /* 작물재배는 이름 대신 층·조사구로 표시 */
+      var v = get(), uf = usesFloor(v.division, v.type);   /* v9.5 조사마다 번호 이름이 다름 */
+      body.querySelector('#fFloorW').hidden = !uf; body.querySelector('#fNoT').textContent = idName(v.division, v.type);
+      body.querySelector('#fNo').placeholder = uf ? '예: 8' : '예: 101';
     }
     body.querySelector('#fDiv').addEventListener('change', reqVis); body.querySelector('#fType').addEventListener('change', reqVis); reqVis();
     /* v8.9 등록된 농가를 고르면 이름·연락처·농장명·축종을 그대로 씀. 구분과 주소만 새로 정함 */
@@ -1372,7 +1385,7 @@
     body.querySelector('#fCancel').addEventListener('click', function () { if (existing) openSite(s.id); else if (navStack.length) sheetBack(); else closeSheet(); });
     body.querySelector('#fSave').addEventListener('click', function () {
       var v = get(), name = body.querySelector('#fName').value.trim(), memo = body.querySelector('#fMemo').value, addr = body.querySelector('#fAddr').value.trim();
-      var more = { species: body.querySelector('#fSpecies').value.trim(), farmName: body.querySelector('#fFarm').value.trim(), josaguNo: body.querySelector('#fNo').value.trim(), floor: body.querySelector('#fFloor').value.trim(), card: body.querySelector('#fCard').value.trim(), kind: body.querySelector('#fKind').value, addr: addr };
+      var more = { species: body.querySelector('#fSpecies').value.trim(), farmName: body.querySelector('#fFarm').value.trim(), josaguNo: body.querySelector('#fNo').value.trim(), floor: usesFloor(v.division, v.type) ? body.querySelector('#fFloor').value.trim() : s.floor || '', card: s.card || '', kind: body.querySelector('#fKind').value, addr: addr };
       more.contacts = Array.prototype.map.call(body.querySelectorAll('.ct-row'), function (r) { var c = {}; r.querySelectorAll('[data-c]').forEach(function (x) { var val = x.value.trim(); if (val) c[x.getAttribute('data-c')] = val; }); return c; })
         .filter(function (c) { return Object.keys(c).some(function (k) { return k !== 'addr'; }); });
       var area = isArea();
@@ -1590,7 +1603,7 @@
       (!isAreaSite(s) ? '<div class="site-name">' + esc(nameOf(s)) + '</div>' : '') +
       '<div class="addr">' + esc(addrTxt) + ' ' + copyBtn(s.addr) + '</div>' + mapAppBtns(dispName(s), s.lat, s.lng) +
       '<div class="reg-line">' + regionText(s) + (s.region && s.region.status === 'ok' ? ' <small class="muted">(법정동)</small>' : '') + '</div>' +
-      (floorJosagu(s) || s.card || s.kind || s.species || s.farmName ? '<div class="site-extra">' + [floorJosagu(s) ? '<b>' + esc(floorJosagu(s)) + '</b>' : '', s.card ? '카드 <b>' + esc(s.card) + '</b>' : '', s.species ? '축종 <b>' + esc(s.species) + '</b>' : '', s.farmName ? '농장 <b>' + esc(s.farmName) + '</b>' : '', s.kind ? '구분 <b>' + esc(s.kind) + '</b>' : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+      (floorJosagu(s) || s.kind || s.species || s.farmName ? '<div class="site-extra">' + [floorJosagu(s) ? '<b>' + esc(floorJosagu(s)) + '</b>' : '', s.species ? '축종 <b>' + esc(s.species) + '</b>' : '', s.farmName ? '농장 <b>' + esc(s.farmName) + '</b>' : '', s.kind ? '구분 <b>' + esc(s.kind) + '</b>' : ''].filter(Boolean).join(' · ') + '</div>' : '') +
       (fg ? '<div class="fm-box"><b>👤 ' + esc(fg.name || '이름 없음') + ' 농가 · ' + fg.list.length + '건</b><div>' + fg.list.map(function (x) { return '<button type="button" class="fm-c' + (x === s ? ' on' : '') + '" data-fm="' + x.id + '"><b>' + esc(x.kind || '구분 없음') + '</b><small>' + esc(addrTail(x) || '') + '</small></button>'; }).join('') + '</div><button type="button" class="btn sm" data-act="fadd">＋ 이 농가에 논·밭·대지 추가</button></div>' : '') +
       (prods.length ? '<div class="prod-link">🌾 생산량: ' + prods.map(function (p) { return '<button type="button" class="chip prod" data-prod="' + p.id + '">' + esc(p.crop || '생산량') + (nameOf(p) !== '없음' ? ' · ' + esc(nameOf(p)) : '') + '</button>'; }).join(' ') + '</div>' : '') +
       '<div>' + (ord ? '<span class="chip today">오늘 방문 ' + ord + '번</span>' : '') + (visitedToday(s.id) ? '<span class="chip done">오늘 방문함</span>' : '') + '</div>' +
@@ -2597,7 +2610,7 @@
       showPin: function (s) { selectedId = s.id; if (!markers[s.id]) { activeDiv = null; mapFilter = null; renderMarkers(); renderDivBtns(); } flyToVisible(s, Math.max(map.getZoom(), 15)); blinkPin(s.id); }
     },
     data: {
-      APP_VERSION: APP_VERSION, DIVISIONS: DIVISIONS, CROPS: CROPS, KINDS: KINDS, divOf: divOf, typeOf: typeOf,
+      APP_VERSION: APP_VERSION, DIVISIONS: DIVISIONS, CROPS: CROPS, KINDS: KINDS, divOf: divOf, typeOf: typeOf, usesFloor: usesFloor, idName: idName, idText: idText,
       profile: function () { return db.profile; }, sites: function () { return db.sites; }, visits: function () { return db.visits; },
       filterSites: filterSites,
       deleteMany: function (ids) {

@@ -38,7 +38,7 @@
     show(kind || '3d');
   }
   /* ───── 3D 아래 거리뷰 ───── */
-  function streetUrl(kind, q, dir) { return 'street.html?v=9.4#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
+  function streetUrl(kind, q, dir) { return 'street.html?v=9.5#' + [kind, q.lat.toFixed(6), q.lng.toFixed(6), st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), dir == null ? '' : dir.toFixed(1)].join(','); }
   function mkFrame(kind, src) { var f = document.createElement('iframe'); f.title = NAME[kind]; f.setAttribute('allow', 'fullscreen; accelerometer; gyroscope'); f.src = src; return f; }
   function subOff() {
     if (!st || !st.sub) return;
@@ -97,7 +97,7 @@
     drop(); st.kind = kind; st.failed = false; st.spot = null; st.dir = null; st.t0 = Date.now();
     box.querySelectorAll('[data-k]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === kind); });
     var v = box.querySelector('.pv-view'), q = st.q || st.pin; v.innerHTML = '';
-    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.4#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
+    var f = mkFrame(kind, kind === '3d' ? 'view3d.html?v=9.5#' + [st.pin.lat.toFixed(6), st.pin.lng.toFixed(6), Math.round(st.range), st.isPin ? 1 : 0].join(',') : streetUrl(kind, q));
     st.frame = f; v.appendChild(f);
     info(kind === '3d' ? '3D 지도를 불러오는 중… (처음 열 때 5MB 넘게 받습니다)' : NAME[kind] + '에서 가까운 촬영 지점을 찾는 중…');
     btns();
